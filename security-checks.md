@@ -110,7 +110,7 @@ Tools: Zod, Prisma, Multer, ClamAV (or accepted risk).
 - [x] Body/query/params validated by Zod before use; malformed input → 422 with generic message — 99 input sites reviewed; 95 direct Zod parses, 4 documented exceptions; 6 malformed probes returned generic `422 VALIDATION_ERROR` (signed webhook and invalid-JSON boundaries documented separately)
 - [x] `git grep -nE 'queryRawUnsafe|\$queryRaw' -- server/src` → 10 tagged-template / `Prisma.sql` call sites reviewed (health, booking, reschedule, patient search, payment convert/order/refund/offline, desk booking); no string-concatenated SQL — plus 8 supplementary `$executeRaw` sites reviewed; zero `queryRawUnsafe`/`Prisma.raw` found
 - [x] >1 MB JSON body rejected (limit `1mb`) — probe: 413 `PAYLOAD_TOO_LARGE` for both JSON and raw webhook paths; error handler fixed to stop returning 500 for body-parser overflow
-- [ ] Uploaded MIME/type/size validated server-side; path-traversal filenames rejected
+- [x] Uploaded MIME/type/size validated server-side; path-traversal filenames rejected — allowlist + 2 MiB cap + server-generated names; traversal-shaped filename probe stored safely; declared-MIME limitation documented
 - [ ] Credential documents in a non-public folder; URLs cannot point to another user's file
 - [ ] Malware scanning enabled, or risk accepted with a named owner
 - [ ] No `dangerouslySetInnerHTML` on untrusted content; redirects/`next` params allowlisted
