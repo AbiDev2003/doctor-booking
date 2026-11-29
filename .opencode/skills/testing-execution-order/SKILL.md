@@ -8,14 +8,14 @@ description: Use when deciding which testing checklist to run next in the doctor
 ## Current status
 
 - Unit + integration + test-DB: **done** (633 tests passed, 0 failed; re-verified after the Step 6 header fix). Do not re-run unless relevant code changed.
-- Security Steps 1–6: **done**. Security Step 7: **6/7 boxes done** (Zod validation / generic 422, raw-SQL review, body-size limit, upload validation, credential-document isolation, client HTML/redirect safety); malware scanning is **pending** (needs integration or named risk owner). Steps 8–9, E2E/a11y, DR, load/stress, and final sign-off: **pending**.
+- Security Steps 1–7: **done**. Malware scanning is closed by documented risk acceptance from `AbiDev2003`. Steps 8–9, E2E/a11y, DR, load/stress, and final sign-off: **pending**.
 
 ## Workflow
 
 **Strictly sequential. Do not run tracks in parallel.** Both E2E and the integration suites use `doctor_booking_test`, so parallel runs can reset shared rows and invalidate evidence.
 
 1. `security-checks.md` Steps 1–4 — **hard gate**. Done.
-2. `security-checks.md` Steps 5–9 — auth/authz, headers, input/uploads, payments/webhooks, booking integrity. **In progress: Steps 5–6 done; Step 7 6/7 boxes done, malware pending.**
+2. `security-checks.md` Steps 5–9 — auth/authz, headers, input/uploads, payments/webhooks, booking integrity. **In progress: Steps 5–7 done.**
 3. `additional-testing.md` Steps 1–8 — E2E + accessibility, only after Order 2 is green.
 4. `additional-testing.md` Steps 9–11 (DR) — record evidence once; link from `security-checks.md` Step 10.
 5. `load-stress-testing.md` Steps 1–12 — only after Orders 3 and 4 are green.

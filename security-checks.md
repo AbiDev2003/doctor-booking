@@ -112,9 +112,9 @@ Tools: Zod, Prisma, Multer, ClamAV (or accepted risk).
 - [x] >1 MB JSON body rejected (limit `1mb`) — probe: 413 `PAYLOAD_TOO_LARGE` for both JSON and raw webhook paths; error handler fixed to stop returning 500 for body-parser overflow
 - [x] Uploaded MIME/type/size validated server-side; path-traversal filenames rejected — allowlist + 2 MiB cap + server-generated names; traversal-shaped filename probe stored safely; declared-MIME limitation documented
 - [x] Credential documents in a non-public folder; URLs cannot point to another user's file — N/A: no credential document uploads or URLs exist; credentials are text fields only; profile images are descriptive and use validated doctor-id paths
-- [ ] Malware scanning enabled, or risk accepted with a named owner
+- [x] Malware scanning enabled, or risk accepted with a named owner — risk accepted by `AbiDev2003` for the single authenticated descriptive profile-image upload; ClamAV installed locally but not integrated; review trigger documented
 - [x] No `dangerouslySetInnerHTML` on untrusted content; redirects/`next` params allowlisted — no raw-HTML sinks found; `returnTo` accepts only same-origin absolute paths with role-home fallback
-- Evidence: `C:\Users\HP\AppData\Local\Temp\opencode\testing-evidence\` — `security-step7-validation.md`, `security-step7-raw-sql.md`, `security-step7-body-limit.md`, `security-step7-uploads.md`, `security-step7-credential-docs.md`, `security-step7-client-injection-redirects.md`; malware-scanning box remains unchecked with pending owner decision recorded in `security-step7-malware-scanning.md`
+- Evidence: `C:\Users\HP\AppData\Local\Temp\opencode\testing-evidence\` — `security-step7-validation.md`, `security-step7-raw-sql.md`, `security-step7-body-limit.md`, `security-step7-uploads.md`, `security-step7-credential-docs.md`, `security-step7-client-injection-redirects.md`, `security-step7-malware-scanning.md` (risk accepted by `AbiDev2003`)
 
 ### Step 8 — Payments and webhooks
 
