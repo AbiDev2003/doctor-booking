@@ -2,7 +2,7 @@
 
 **Status: hardened plan for current `main`.** This file defines the sequence only. Evidence is recorded in the linked files, not here.
 
-Current state: unit + integration + test-DB testing are **re-established on current `main`: 633 passed / 0 failed** (579 unit, 54 integration). The older 616-test snapshot at `2567f47` is retained in `testing-quantities.md` for history. Security Steps 1–7 are complete; malware scanning is closed by documented risk acceptance from `AbiDev2003`. Security Step 8 is in progress (first four boxes done); remaining Step 8 boxes, Step 9, E2E/a11y, DR, load/stress, and final sign-off are pending.
+Current state: unit + integration + test-DB testing are **re-established on current `main`: 633 passed / 0 failed** (579 unit, 54 integration). The older 616-test snapshot at `2567f47` is retained in `testing-quantities.md` for history. Security Steps 1–7 are complete; malware scanning is closed by documented risk acceptance from `AbiDev2003`. Security Step 8 is complete; Step 9, E2E/a11y, DR, load/stress, and final sign-off are pending.
 
 ## Preconditions and decisions
 
@@ -33,7 +33,7 @@ Lock these in before Order 1 starts:
 | # | File | Steps | Outcome | Gate / dependency | Status |
 | --- | --- | --- | --- | --- | --- |
 | 1 | `security-checks.md` | 1–4 | Tools verified, zero secrets, env fails fast, deps clean | **Hard gate** — first thing to do | done |
-| 2 | `security-checks.md` | 5–9 | Auth/authz, headers, input, payments, booking integrity verified | No parallel tracks | in progress — Steps 5–7 done; Step 8 first four boxes done |
+| 2 | `security-checks.md` | 5–9 | Auth/authz, headers, input, payments, booking integrity verified | No parallel tracks | in progress — Steps 5–8 done |
 | 3 | `additional-testing.md` | 1–8 | Playwright E2E green, accessibility clean | After #2 is green | pending |
 | 4 | `additional-testing.md` | 9–11 | Backup restore drill, RPO/RTO recorded | After #3; evidence linked to `security-checks.md` Step 10 | pending |
 | 5 | `load-stress-testing.md` | 1–12 | Concurrent users, RPS, p95, error rate, breaking point | Only after #3 E2E green and #4 green | pending |
@@ -53,7 +53,7 @@ Lock these in before Order 1 starts:
 
 - Auth/authz, cookies/CORS/headers, input/uploads, payments/webhooks, booking integrity.
 - Run this before E2E/a11y; keep evidence in `security-checks.md`.
-- **In progress:** Steps 5–7 are done: auth/authz, headers, input/uploads, payments/webhooks, and booking integrity. Malware scanning was accepted as a documented risk by `AbiDev2003`. Step 8 first four boxes (signature before state change/email; raw-body webhook HMAC; replay idempotency; server-side money/ownership) are done; the remaining Step 8 box is next.
+- **In progress:** Steps 5–8 are done: auth/authz, headers, input/uploads, payments/webhooks, and booking integrity. Malware scanning was accepted as a documented risk by `AbiDev2003`. Step 9 (booking integrity) is next.
 
 ### 3 — `additional-testing.md` Steps 1–8 (E2E + accessibility)
 
