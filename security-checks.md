@@ -133,10 +133,10 @@ Tools: Vitest integration tests, Prisma CLI.
 
 - [x] Duplicate-slot guard on every creation path; concurrency test passes — shared `assertNoDuplicateForSlot` in 5 creation paths; 4 concurrency integration tests + 12 guard unit tests passed
 - [x] DB partial unique index present in production; `npx prisma migrate status` clean — production index valid/ready with matching partial predicate; 15 migrations found and schema up to date (read-only checks only)
-- [ ] Cap of 6 enforced server-side inside a transaction; holds expire deterministically
+- [x] Cap of 6 enforced server-side inside a transaction; holds expire deterministically — production setting 6; 3 creation paths lock patient row and count inside transaction; 2 targeted integration tests passed after hold-expiry actor/rollback fix `1b3faf1`
 - [ ] No automatic `NO_SHOW`/`COMPLETED`; attendance stays human-owned and staff/admin-only
 - [ ] Credential and schedule/time-off approvals recheck live state in a transaction; pending requests block conflicts and respect the 5-minute gap (`doctor-credential-approval` and `doctor-schedule-approval` integration tests)
-- Evidence: `C:\Users\HP\AppData\Local\Temp\opencode\testing-evidence\` — Step 9 boxes 1–2: `security-step9-duplicate-slot.md`, `security-step9-duplicate-concurrency.log` (4/4), `security-step9-duplicate-unit.log` (12/12), `security-step9-production-db.md`, `security-step9-production-index.json`, `security-step9-production-migrate-status.log` (15 migrations, up to date); remaining boxes pending
+- Evidence: `C:\Users\HP\AppData\Local\Temp\opencode\testing-evidence\` — Step 9 boxes 1–3: `security-step9-duplicate-slot.md`, `security-step9-duplicate-concurrency.log` (4/4), `security-step9-duplicate-unit.log` (12/12), `security-step9-production-db.md`, `security-step9-production-index.json`, `security-step9-production-migrate-status.log` (15 migrations, up to date), `security-step9-cap-holds.md`, `security-step9-cap-expiry.log` (2/2), `security-step9-production-cap.json`, regression logs; remaining boxes pending
 
 ### Step 10 — Database, deploy, supply chain
 
