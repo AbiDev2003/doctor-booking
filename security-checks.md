@@ -123,9 +123,9 @@ Tools: Razorpay test mode and dashboard, existing signature tests.
 - [x] Razorpay signature verified before state change/email; tampered signature rejected — `/verify` recomputes HMAC before `convertPayment`; 11 pinned signature tests passed; no notification enqueue before signature
 - [x] Webhook HMAC verified over raw body (`express.raw` before JSON parser in `app.ts:61`) — parser order verified at `app.ts:77` before `express.json`; 403 probes for tampered and re-serialized bodies
 - [x] Replayed events idempotent; duplicate/out-of-order events cannot corrupt state — `SELECT … FOR UPDATE` on order id + guarded writes; replay integration test returned same appointment with zero extra writes
-- [ ] Amount/currency/order ID/ownership rechecked server-side; client totals ignored
+- [x] Amount/currency/order ID/ownership rechecked server-side; client totals ignored — order body only `slotId`; fee/currency from clinic+doctor; ownership rechecked in locked conversion; 6 unit tests + hostile-field parse probe
 - [ ] Failed/duplicate payment events handled; webhook failures logged
-- Evidence: `C:\Users\HP\AppData\Local\Temp\opencode\testing-evidence\` — `security-step8-signature.md`, `security-step8-signature-unit.log` (11/11 passed), `security-step8-webhook-hmac.md`, `security-step8-webhook-probe.jsonl`, `security-step8-idempotency.md`, `security-step8-idempotency-integration.log` (54/54), `security-step8-idempotency-targeted.log` (replay 1/1)
+- Evidence: `C:\Users\HP\AppData\Local\Temp\opencode\testing-evidence\` — `security-step8-signature.md`, `security-step8-signature-unit.log` (11/11 passed), `security-step8-webhook-hmac.md`, `security-step8-webhook-probe.jsonl`, `security-step8-idempotency.md`, `security-step8-idempotency-integration.log` (54/54), `security-step8-idempotency-targeted.log` (replay 1/1), `security-step8-amount-ownership.md`, `security-step8-amount-unit.log` (6/6), `security-step8-amount-schema-probe.json`
 
 ### Step 9 — Booking and business-rule integrity
 
