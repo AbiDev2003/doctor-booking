@@ -2,7 +2,7 @@
 
 **Status: hardened plan for current `main`.** This file defines the sequence only. Evidence is recorded in the linked files, not here.
 
-Current state: unit + integration + test-DB testing are **re-established on current `main`: 633 passed / 0 failed** (579 unit, 54 integration). The older 616-test snapshot at `2567f47` is retained in `testing-quantities.md` for history. Security Steps 1–6 are complete; Security Step 7 is in progress (first box done); remaining Step 7 boxes, Steps 8–9, E2E/a11y, DR, load/stress, and final sign-off are pending.
+Current state: unit + integration + test-DB testing are **re-established on current `main`: 633 passed / 0 failed** (579 unit, 54 integration). The older 616-test snapshot at `2567f47` is retained in `testing-quantities.md` for history. Security Steps 1–6 are complete; Security Step 7 is in progress (first two boxes done); remaining Step 7 boxes, Steps 8–9, E2E/a11y, DR, load/stress, and final sign-off are pending.
 
 ## Preconditions and decisions
 
@@ -33,7 +33,7 @@ Lock these in before Order 1 starts:
 | # | File | Steps | Outcome | Gate / dependency | Status |
 | --- | --- | --- | --- | --- | --- |
 | 1 | `security-checks.md` | 1–4 | Tools verified, zero secrets, env fails fast, deps clean | **Hard gate** — first thing to do | done |
-| 2 | `security-checks.md` | 5–9 | Auth/authz, headers, input, payments, booking integrity verified | No parallel tracks | in progress — Steps 5–6 done; Step 7 first box done |
+| 2 | `security-checks.md` | 5–9 | Auth/authz, headers, input, payments, booking integrity verified | No parallel tracks | in progress — Steps 5–6 done; Step 7 first two boxes done |
 | 3 | `additional-testing.md` | 1–8 | Playwright E2E green, accessibility clean | After #2 is green | pending |
 | 4 | `additional-testing.md` | 9–11 | Backup restore drill, RPO/RTO recorded | After #3; evidence linked to `security-checks.md` Step 10 | pending |
 | 5 | `load-stress-testing.md` | 1–12 | Concurrent users, RPS, p95, error rate, breaking point | Only after #3 E2E green and #4 green | pending |
@@ -53,7 +53,7 @@ Lock these in before Order 1 starts:
 
 - Auth/authz, cookies/CORS/headers, input/uploads, payments/webhooks, booking integrity.
 - Run this before E2E/a11y; keep evidence in `security-checks.md`.
-- **In progress:** Steps 5–6 are done; Step 7 first box (Zod validation and generic 422) is done; the remaining Step 7 boxes are next.
+- **In progress:** Steps 5–6 are done; Step 7 first two boxes (Zod validation / generic 422 and raw-SQL review) are done; the remaining Step 7 boxes are next.
 
 ### 3 — `additional-testing.md` Steps 1–8 (E2E + accessibility)
 
