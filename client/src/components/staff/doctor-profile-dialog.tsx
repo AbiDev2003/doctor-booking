@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
@@ -40,6 +40,8 @@ const schema = z.object({
 })
 
 type FormValues = z.infer<typeof schema>
+type DoctorPatch = Parameters<typeof apiUpdateDoctor>[1]
+type DoctorTextField = Exclude<keyof FormValues, "consultationFeeRupees">
 
 function toForm(doctor: DoctorDetail): FormValues {
   return {
@@ -63,41 +65,50 @@ interface Props {
 }
 
 export function DoctorProfileDialog({ doctor, open, onOpenChange }: Props) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {doctor ? (
+        <DoctorProfileDialogContent key={`${doctor.id}:${open}`} doctor={doctor} onOpenChange={onOpenChange} />
+      ) : (
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit doctor profile</DialogTitle>
+            <DialogDescription>Select a doctor to edit.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      )}
+    </Dialog>
+  )
+}
+
+function DoctorProfileDialogContent({
+  doctor,
+  onOpenChange,
+}: {
+  doctor: DoctorDetail
+  onOpenChange: (open: boolean) => void
+}) {
   const queryClient = useQueryClient()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const [banner, setBanner] = useState<string | null>(null)
   const [imageError, setImageError] = useState<string | null>(null)
-  const [currentImageUrl, setCurrentImageUrl] = useState<string | null>(null)
+  const [currentImageUrl, setCurrentImageUrl] = useState<string | null>(doctor.profileImageUrl ?? null)
 
   const {
     register,
     handleSubmit,
-    reset,
     setError,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: {
-      fullName: "",
-      specialization: "",
-      qualification: "",
-      licenseNumber: "",
-      experience: "",
-      clinicAssociation: "",
-      consultationFeeRupees: "",
-    },
+    defaultValues: toForm(doctor),
   })
-
-  useEffect(() => {
-    if (doctor && open) {
-      reset(toForm(doctor))
-      setFormError(null)
-      setBanner(null)
-      setImageError(null)
-      setCurrentImageUrl(doctor.profileImageUrl ?? null)
-    }
-  }, [doctor, open, reset])
 
   const invalidate = async () => {
     await queryClient.invalidateQueries({ queryKey: ["admin"] })
@@ -109,10 +120,10 @@ export function DoctorProfileDialog({ doctor, open, onOpenChange }: Props) {
   const saveMutation = useMutation({
     mutationFn: async (values: FormValues) => {
       if (!doctor) throw new Error("No doctor selected")
-      const patch: Record<string, unknown> = {}
+      const patch: DoctorPatch = {}
       const current = toForm(doctor)
 
-      const textKeys: (keyof FormValues)[] = [
+      const textKeys: DoctorTextField[] = [
         "fullName",
         "specialization",
         "qualification",
@@ -140,7 +151,7 @@ export function DoctorProfileDialog({ doctor, open, onOpenChange }: Props) {
       if (Object.keys(patch).length === 0) {
         return { verificationStatus: doctor.verificationStatus, changed: false as const }
       }
-      const result = await apiUpdateDoctor(doctor.id, patch as any)
+      const result = await apiUpdateDoctor(doctor.id, patch)
       return { ...result, changed: true as const }
     },
     onSuccess: async (result) => {
@@ -203,17 +214,15 @@ export function DoctorProfileDialog({ doctor, open, onOpenChange }: Props) {
   const busy = isSubmitting || uploadImage.isPending || removeImage.isPending
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{doctor ? `Edit profile — ${doctor.fullName}` : "Edit doctor profile"}</DialogTitle>
-          <DialogDescription>
-            Update profile details and photo. Credential changes may move verification to pending.
-          </DialogDescription>
-        </DialogHeader>
+    <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogHeader>
+        <DialogTitle>Edit profile — {doctor.fullName}</DialogTitle>
+        <DialogDescription>
+          Update profile details and photo. Credential changes may move verification to pending.
+        </DialogDescription>
+      </DialogHeader>
 
-        {doctor && (
-          <div className="space-y-5">
+      <div className="space-y-5">
             <div className="flex flex-col gap-4 rounded-xl border bg-muted/20 p-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-4">
                 <DoctorAvatar src={currentImageUrl} name={doctor.fullName} className="size-16 text-lg" />
@@ -296,20 +305,18 @@ export function DoctorProfileDialog({ doctor, open, onOpenChange }: Props) {
               <Field label="Consultation fee (₹)" error={errors.consultationFeeRupees?.message}>
                 <Input {...register("consultationFeeRupees")} inputMode="numeric" />
               </Field>
-            </form>
-          </div>
-        )}
+          </form>
+      </div>
 
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
-            Close
-          </Button>
-          <Button type="submit" form="doctor-profile-edit-form" disabled={busy || !doctor}>
-            {isSubmitting ? "Saving…" : "Save profile"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
+          Close
+        </Button>
+        <Button type="submit" form="doctor-profile-edit-form" disabled={busy}>
+          {isSubmitting ? "Saving…" : "Save profile"}
+        </Button>
+      </DialogFooter>
+    </DialogContent>
   )
 }
 

@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export function doctorInitials(name: string) {
+function doctorInitials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   const initials = parts
     .slice(0, 2)
@@ -19,13 +19,9 @@ interface DoctorAvatarProps {
 }
 
 export function DoctorAvatar({ src, name, className, iconClassName }: DoctorAvatarProps) {
-  const [broken, setBroken] = useState(false);
+  const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
 
-  useEffect(() => {
-    setBroken(false);
-  }, [src]);
-
-  const showImage = Boolean(src) && !broken;
+  const showImage = Boolean(src) && brokenSrc !== src;
   const initials = doctorInitials(name);
 
   return (
@@ -41,7 +37,7 @@ export function DoctorAvatar({ src, name, className, iconClassName }: DoctorAvat
           src={src ?? undefined}
           alt=""
           className="size-full object-cover"
-          onError={() => setBroken(true)}
+          onError={() => setBrokenSrc(src ?? null)}
           loading="lazy"
         />
       ) : initials !== "DR" ? (

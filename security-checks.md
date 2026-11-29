@@ -1,0 +1,187 @@
+# Security Checks
+
+**Status: pending review.** Every box is unchecked until a reviewer records evidence next to it. No check is assumed done.
+
+Scope: Express/TypeScript/Prisma API in `server/`, React/Vite client in `client/`. JWT access token is held in client memory; the opaque refresh token is in an httpOnly cookie. Roles: `PATIENT`, `DOCTOR`, `STAFF`, `ADMIN`. Integrations: Resend, Razorpay, Cloudinary. Deploy: Render (API + migrations), Vercel (client).
+
+## How to run
+
+1. Go in order. Steps 1–4 are gates; do not continue until they pass. Steps 5–9 may be done in parallel, but record each separately.
+2. Commands assume Git Bash/WSL/macOS; use PowerShell equivalents if needed. Every command is read-only.
+3. Evidence = redacted command output, screenshot, ticket, or test name. Never paste raw secrets, cookies, tokens, or connection strings; redact query strings (`?token=`, `?otp=`, `?code=`, `?signature=`). Keep scan reports outside the repo, in `C:\Users\HP\AppData\Local\Temp\opencode\testing-evidence\`.
+4. Re-run Step 2 and Step 4 at the very end (Step 12).
+5. Installs happen **in Step 1**: several tools are not present yet, and that is expected. Record `tool: version` for each one.
+6. Target staging/test only. The only Neon branch today is `production` (unprotected, public connections allowed); create an isolated staging branch before any DB-affecting check.
+
+---
+
+## Step-by-step checks
+
+### Step 1 — Install and verify tools
+
+| Tool | Use | Install | Verify |
+| --- | --- | --- | --- |
+| gitleaks | Secrets in working tree + full history | `winget install gitleaks` / `scoop install gitleaks` / [releases](https://github.com/gitleaks/gitleaks/releases) | `gitleaks version` |
+| trufflehog | Verified-secret scan of git history | `pipx install trufflehog` / Docker `trufflesecurity/trufflehog` | `trufflehog --version` |
+| GitHub Secret Scanning + Push Protection | Continuous guard on pushed commits | Repo → Settings → Code security and analysis | screenshot |
+| npm audit | Known CVEs in dependencies | built into npm | `npm --version` |
+| OSV-Scanner | Second dependency verdict | [release binary](https://github.com/google/osv-scanner/releases) | `osv-scanner --version` |
+| Dependabot / Renovate | Patch automation | add `.github/dependabot.yml` with weekly npm updates | config review |
+| ESLint + typescript-eslint (+ `eslint-plugin-security`) | Unsafe code patterns | already present; add plugin later | `npm run lint` |
+| Vitest + Supertest | Auth, roles, business rules | already present | `npm test`, `npm run test:integration` |
+| Prisma CLI | Schema/migration integrity | already present | `npx prisma migrate status` |
+| OWASP ZAP or Burp Suite | DAST against staging | desktop app or Docker | scan report |
+| curl + browser DevTools + SSL Labs + Mozilla Observatory | Headers, cookies, CORS, TLS | built in / web tools | `curl -I <url>` |
+| ClamAV (or documented accepted risk) | Upload malware scanning | installer / package manager | `clamscan --version` |
+
+Windows install route used for this repo: `winget install gitleaks` (or `scoop install gitleaks`), `pipx install trufflehog` after installing `pipx`, OSV-Scanner and gitleaks release binaries from GitHub, `winget install k6` for the load phase, and ClamAV via installer or a named accepted-risk owner. Verify every tool with the Version column above.
+
+- [x] All required tools installed and versions recorded — Evidence: `C:\Users\HP\AppData\Local\Temp\opencode\testing-evidence\security-step1-tools.md` (tool versions recorded; user confirmed 2026-11-29 that GitHub Secret scanning and Push protection are both enabled)
+
+### Step 2 — Secrets: working tree and full history
+
+Tools: gitleaks, trufflehog, GitHub Secret Scanning + Push Protection.
+
+- [x] `gitleaks detect --source . --redact --report-format json --report-path <outside-repo>/gitleaks.json` → 0 findings after 11 commit-specific false positives allowlisted in `.gitleaksignore`
+- [x] `trufflehog git file://. --only-verified --json` → 0 verified findings
+- [x] GitHub Secret Scanning + Push Protection enabled (user-confirmed 2026-11-29)
+- [x] `git check-ignore -v .env.local server/.env` → both ignored; `git ls-files | grep -iE '\.env'` → only `server/.env.example` (root `.env.local` holds the Neon branch URLs and a Vercel OIDC token — values never printed)
+- [x] `grep -rilE 'sk_live_|rzp_live_|JWT_ACCESS_SECRET|DATABASE_URL|RESEND_API_KEY|CLOUDINARY_API_SECRET' client/src client/dist client/index.html` → no matches
+- [x] No secret, key, password, or connection string committed anywhere, including history
+- Evidence: `C:\Users\HP\AppData\Local\Temp\opencode\testing-evidence\security-step2-secrets.md`
+
+### Step 3 — Environment and config
+
+Tools: shell, `server/src/config.ts`, `server/.env.example`.
+
+- [x] Every required key in `config.ts` is documented in the example; no real values — 5 required keys, all documented; `NODE_ENV` is defaulted, not required; example has no live secret prefixes
+- [x] `JWT_ACCESS_SECRET` ≥32 chars, random, different from `RAZORPAY_KEY_SECRET`; example is 24 chars (`replace…`) and must be replaced — local value is 96 chars, not a placeholder, heuristic-random, and different; example is 24 chars/placeholder
+- [x] No `JWT_REFRESH_SECRET` by design — refresh tokens are opaque, SHA-256-hashed and revocable (§6.3); local `server/.env` still has a stale copy, so confirm it is absent from `config.ts` and `server/.env.example` — absent from both; stale local env key is unread
+- [x] Deliberately break a required env value → server exits 1 with only the field name, no value printed — 3 cases passed (invalid timezone, production without Resend, partial Cloudinary)
+- [x] Production requires `RESEND_API_KEY`; Cloudinary keys are all-or-none; `RAZORPAY_WEBHOOK_SECRET` set in the **Render** environment (intentionally blank locally) — config rules and local blank webhook verified; user added the webhook secret to Render and confirmed redeploy
+- [ ] `CLIENT_URL` is the exact production origin; `NODE_ENV=production`; dev/test/prod use separate DBs, keys, folders, sender domains — user confirmed exact origin and `NODE_ENV=production`; only the Neon `production` branch exists, so separate staging DB is deferred and this box remains unchecked
+- Evidence: `C:\Users\HP\AppData\Local\Temp\opencode\testing-evidence\security-step3-env-config.md`
+
+### Step 4 — Dependency audit
+
+Tools: npm audit, OSV-Scanner, Dependabot/Renovate.
+
+- [x] `npm audit --audit-level=high` — exit 0, 0 vulnerabilities
+- [x] `npm --prefix client audit --audit-level=high` — initially 2 high / 9 moderate; after `npm audit fix`, exit 0, 0 vulnerabilities
+- [x] `npm --prefix server audit --audit-level=high` — initially 8 high / 11 moderate; after fix, 3 high remain via Prisma → effect and are documented as an accepted exception
+- [x] `osv-scanner --lockfile=package-lock.json --lockfile=client/package-lock.json --lockfile=server/package-lock.json` — after fix, `effect@3.20.0` / `GHSA-7589-6fvf-x4pw` remains under the accepted exception
+- [x] Every high/critical finding fixed or explicitly accepted, with advisory IDs — user accepted residual `GHSA-7589-6fvf-x4pw` on 2026-11-29; npm's only fix was a major Prisma downgrade to 6.12.0
+- [x] `.github/dependabot.yml` added with weekly npm updates for `/`, `/client`, and `/server`
+- [x] `vercel.json` install command changed from `npm install` to `npm ci`
+- Evidence: `C:\Users\HP\AppData\Local\Temp\opencode\testing-evidence\security-step4-dependencies.md`
+
+### Step 5 — Authentication and authorization
+
+Tools: Vitest, Supertest, Node test runner, ESLint.
+
+- [x] `npm run typecheck`, `npm --prefix server run typecheck:tests`, `npm run lint` — all exit 0 (2 non-blocking client warnings)
+- [x] From repo root: `npm test --prefix server` and `npm run test:integration --prefix server` (isolated `doctor_booking_test` only; the runner forces both DB URL variables to the test DB) — 579 unit + 54 integration, 0 failed
+- [x] Route inventory: every mutating route has an auth gate; anonymous → 401, wrong role → 403 — 49/49 gated mutations returned 401; role/ownership 403s covered by integration tests
+- [x] Password hashing (bcrypt) cost reviewed; plaintext never logged or stored — cost 10 (`$2b$10$`), logger redacts password/token/cookie fields and never logs bodies
+- [x] Login/register/change-password/reset use Zod before DB writes; no user enumeration — Zod 422 before writes; generic login/recovery responses and constant-time dummy bcrypt; no separate change-password endpoint (reset flow covers it)
+- [x] Access tokens expire; refresh rotates and old tokens are invalidated; replay rejected and audited; logout revokes server-side and clears cookies — HS256 15m TTL, conditional rotation, replay 401, logout revokes + clears cookie; replay is recorded in `auth_attempts` (token flows) and pino request logs (no dedicated AuditLog action — noted in evidence)
+- [x] Password reset and account claim use single-use short-lived tokens and invalidate sessions — runtime probe: second use rejected, `consumedAt` set, 3600s TTL, reset revokes refresh sessions
+- [x] DB-backed lockout triggers after configured attempts/clears after window; burst test returns 429 with `Retry-After` — 5 failures → 429 with numeric `retry-after`; success clears run
+- [x] No self-service field can grant `ADMIN`; patients/doctors cannot reach another user's row by changing an ID — `role` stripped from registration schema; ownership guards tested
+- Evidence: `C:\Users\HP\AppData\Local\Temp\opencode\testing-evidence\security-step5-auth-authz.md`
+
+### Step 6 — Cookies, CORS, headers, transport
+
+Tools: curl, browser DevTools, SSL Labs, Mozilla Observatory.
+
+- [x] Login `set-cookie`: `httpOnly`, `secure` in production, explicit `sameSite`, correct path/domain; no token in `localStorage`/`sessionStorage` — runtime probe: `HttpOnly`, production `Secure` + `SameSite=None`, test `SameSite=Lax`, path `/api/v1/auth`, no Domain; client uses module memory only, no storage APIs
+- [x] CORS allows only `CLIENT_URL` with `credentials: true`; no wildcard/reflected origin — probe: exact configured origin returned for allowed/disallowed/null/`*` origins, `Vary: Origin`, credentials true, no reflection
+- [x] Deliberate cross-origin CSRF write rejected, or SameSite strategy documented — production uses `SameSite=None; Secure`; attacker preflight gets configured origin only; form POST → 422 with no cookie; refresh cookie path excludes business routes
+- [ ] `curl -I` on `https://city-care-clinic-pearl.vercel.app` and `https://city-care-clinic-api.onrender.com/api/v1/health` → HSTS, `X-Content-Type-Options`, frame-ancestors, Referrer-Policy (repeat against staging once it exists)
+- [ ] CSP present, or its absence accepted as a documented risk
+- [ ] HTTPS enforced, HTTP redirects; SSL Labs grade A; TLS certs auto-renew; unused CNAMEs removed
+- [ ] `trust proxy = 1` matches Render; spoofed `X-Forwarded-For` cannot bypass rate limits
+- Evidence: ______
+
+### Step 7 — Input, validation, uploads
+
+Tools: Zod, Prisma, Multer, ClamAV (or accepted risk).
+
+- [ ] Body/query/params validated by Zod before use; malformed input → 422 with generic message
+- [ ] `git grep -nE 'queryRawUnsafe|\$queryRaw' -- server/src` → 10 tagged-template / `Prisma.sql` call sites reviewed (health, booking, reschedule, patient search, payment convert/order/refund/offline, desk booking); no string-concatenated SQL
+- [ ] >1 MB JSON body rejected (limit `1mb`)
+- [ ] Uploaded MIME/type/size validated server-side; path-traversal filenames rejected
+- [ ] Credential documents in a non-public folder; URLs cannot point to another user's file
+- [ ] Malware scanning enabled, or risk accepted with a named owner
+- [ ] No `dangerouslySetInnerHTML` on untrusted content; redirects/`next` params allowlisted
+- Evidence: ______
+
+### Step 8 — Payments and webhooks
+
+Tools: Razorpay test mode and dashboard, existing signature tests.
+
+- [ ] Razorpay signature verified before state change/email; tampered signature rejected
+- [ ] Webhook HMAC verified over raw body (`express.raw` before JSON parser in `app.ts:61`)
+- [ ] Replayed events idempotent; duplicate/out-of-order events cannot corrupt state
+- [ ] Amount/currency/order ID/ownership rechecked server-side; client totals ignored
+- [ ] Failed/duplicate payment events handled; webhook failures logged
+- Evidence: ______
+
+### Step 9 — Booking and business-rule integrity
+
+Tools: Vitest integration tests, Prisma CLI.
+
+- [ ] Duplicate-slot guard on every creation path; concurrency test passes
+- [ ] DB partial unique index present in production; `npx prisma migrate status` clean
+- [ ] Cap of 6 enforced server-side inside a transaction; holds expire deterministically
+- [ ] No automatic `NO_SHOW`/`COMPLETED`; attendance stays human-owned and staff/admin-only
+- [ ] Credential and schedule/time-off approvals recheck live state in a transaction; pending requests block conflicts and respect the 5-minute gap (`doctor-credential-approval` and `doctor-schedule-approval` integration tests)
+- Evidence: ______
+
+### Step 10 — Database, deploy, supply chain
+
+Tools: Prisma CLI, Render/Vercel dashboards, npm, MFA.
+
+- [ ] Neon has an isolated staging branch; `production` branch is protected and public connections restricted (today: one `production` branch, unprotected, `block_public_connections: false`)
+- [ ] Production DB connection uses TLS; app role least privilege; DB not publicly reachable; pool/statement timeouts set
+- [ ] `npx prisma migrate deploy` is the Render pre-deploy; `migrate reset` blocked; backup restore drill performed. Run Prisma CLI with `DATABASE_URL` / `DATABASE_URL_UNPOOLED` explicitly overridden — root `.env.local` otherwise targets the `production` branch.
+- [ ] Test DB isolated and reset requires explicit consent; constraints match schema
+- [ ] Vercel build uses only `VITE_*`; no server secret prefixed for client; source maps/verbose errors not exposed
+- [ ] Debug/seed/test-only routes and Swagger disabled in production
+- [ ] CI gate runs typecheck, test typecheck, lint, client build, tests, and secret/dependency scans before deploy — `.github/workflows/render-deploy.yml` currently only triggers the Render deploy, so add these steps before ticking
+- [ ] Secret rotation runbook exists (JWT, Razorpay, Resend, Cloudinary, DB); former contributors' access revoked
+- [ ] MFA on Render, Vercel, Neon, Razorpay, Resend, Cloudinary, DNS, email; admin accounts few and named
+- Evidence: ______
+
+### Step 11 — Logging, email, monitoring, privacy
+
+Tools: Pino logs, Render/Vercel log alerts, audit table, email DNS settings.
+
+- [ ] Redaction test: password/token/OTP/`?token=` URL appear as `[redacted]` in logs
+- [ ] `ConsoleMailer` cannot run in production; no OTPs/reset links in production logs
+- [ ] Audit rows for admin/staff actions include actor, target, action, timestamp, requestId; `scheduleRequestId` vs `requestId` usage documented
+- [ ] Alerts for auth failures, lockouts, 403 spikes, 5xx, webhook verification failures, DB saturation, failed deploys/migrations
+- [ ] Failed auth/403/webhook failures logged with enough context; no unnecessary PII stored
+- [ ] SPF/DKIM/DMARC configured and monitored; Resend key scoped to production domain; credential emails only to active ADMIN with `CLINIC_OWNER_EMAIL` fallback, never STAFF
+- [ ] PII inventory, retention/deletion policy, consent notice, export/deletion process owner, applicable regulations reviewed, contractor access time-bound and logged
+- Evidence: ______
+
+### Step 12 — Final verification and sign-off
+
+Tools: OWASP Top 10/ASVS, ZAP or Burp, full suite, production smoke test.
+
+- [ ] OWASP Top 10 / ASVS walkthrough completed; findings tracked to closure
+- [ ] ZAP/Burp baseline against staging; findings triaged
+- [ ] Re-run Step 2 (secrets) and Step 4 (dependencies)
+- [ ] Full suite green: typecheck, test typecheck, lint, client build, unit + integration tests
+- [ ] Staging smoke test: login, role-gated pages, booking, payment webhook, admin approval, email delivery (production smoke only after release approval)
+- [ ] Sign-off table below filled
+
+| Area | Reviewer | Date | Evidence / notes | Signed off |
+| --- | --- | --- | --- | --- |
+| Steps 1–4 (basics) | ______ | ______ | ______ | [ ] |
+| Steps 5–11 (production) | ______ | ______ | ______ | [ ] |
+| Step 12 (verification) | ______ | ______ | ______ | [ ] |
+| Overall release approval | ______ | ______ | ______ | [ ] |
+
+**Reminder:** an unchecked box means "not reviewed yet", not "probably fine".

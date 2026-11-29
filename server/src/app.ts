@@ -30,6 +30,22 @@ export function createApp() {
 
   app.disable("x-powered-by");
 
+  // Baseline response headers for every API response. The API returns JSON and
+  // never renders HTML, so the tightest CSP is correct here; frame-ancestors is
+  // delivered through CSP (with X-Frame-Options for older clients) and the
+  // refresh cookie remains host-only and scoped to /api/v1/auth.
+  app.use((_req, res, next) => {
+    res.setHeader("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader(
+      "Content-Security-Policy",
+      "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    );
+    next();
+  });
+
   // One proxy hop. `req.ip` is then the address the nearest proxy reported,
   // which is the only value Day 9's per-IP lockout may key on — Express
   // defaults to false, where `req.ip` is the proxy's own address and every
