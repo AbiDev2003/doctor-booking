@@ -107,7 +107,7 @@ Tools: curl, browser DevTools, SSL Labs, Mozilla Observatory.
 
 Tools: Zod, Prisma, Multer, ClamAV (or accepted risk).
 
-- [ ] Body/query/params validated by Zod before use; malformed input → 422 with generic message
+- [x] Body/query/params validated by Zod before use; malformed input → 422 with generic message — 99 input sites reviewed; 95 direct Zod parses, 4 documented exceptions; 6 malformed probes returned generic `422 VALIDATION_ERROR` (signed webhook and invalid-JSON boundaries documented separately)
 - [ ] `git grep -nE 'queryRawUnsafe|\$queryRaw' -- server/src` → 10 tagged-template / `Prisma.sql` call sites reviewed (health, booking, reschedule, patient search, payment convert/order/refund/offline, desk booking); no string-concatenated SQL
 - [ ] >1 MB JSON body rejected (limit `1mb`)
 - [ ] Uploaded MIME/type/size validated server-side; path-traversal filenames rejected
