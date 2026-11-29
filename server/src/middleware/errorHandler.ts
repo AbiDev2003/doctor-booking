@@ -52,6 +52,18 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, next) => {
     return;
   }
 
+  if (err instanceof Error && "status" in err && err.status === 413) {
+    req.log.warn("request body too large");
+    res.status(413).json({
+      error: {
+        code: "PAYLOAD_TOO_LARGE",
+        message: "Request body is too large",
+        requestId,
+      },
+    });
+    return;
+  }
+
   if (err instanceof ZodError) {
     req.log.warn({ err }, "request validation failed");
     res.status(422).json({
