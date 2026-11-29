@@ -121,11 +121,11 @@ Tools: Zod, Prisma, Multer, ClamAV (or accepted risk).
 Tools: Razorpay test mode and dashboard, existing signature tests.
 
 - [x] Razorpay signature verified before state change/email; tampered signature rejected — `/verify` recomputes HMAC before `convertPayment`; 11 pinned signature tests passed; no notification enqueue before signature
-- [ ] Webhook HMAC verified over raw body (`express.raw` before JSON parser in `app.ts:61`)
+- [x] Webhook HMAC verified over raw body (`express.raw` before JSON parser in `app.ts:61`) — parser order verified at `app.ts:77` before `express.json`; 403 probes for tampered and re-serialized bodies
 - [ ] Replayed events idempotent; duplicate/out-of-order events cannot corrupt state
 - [ ] Amount/currency/order ID/ownership rechecked server-side; client totals ignored
 - [ ] Failed/duplicate payment events handled; webhook failures logged
-- Evidence: `C:\Users\HP\AppData\Local\Temp\opencode\testing-evidence\` — `security-step8-signature.md`, `security-step8-signature-unit.log` (11/11 passed)
+- Evidence: `C:\Users\HP\AppData\Local\Temp\opencode\testing-evidence\` — `security-step8-signature.md`, `security-step8-signature-unit.log` (11/11 passed), `security-step8-webhook-hmac.md`, `security-step8-webhook-probe.jsonl`
 
 ### Step 9 — Booking and business-rule integrity
 
