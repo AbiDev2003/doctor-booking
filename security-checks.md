@@ -97,11 +97,11 @@ Tools: curl, browser DevTools, SSL Labs, Mozilla Observatory.
 - [x] Login `set-cookie`: `httpOnly`, `secure` in production, explicit `sameSite`, correct path/domain; no token in `localStorage`/`sessionStorage` — runtime probe: `HttpOnly`, production `Secure` + `SameSite=None`, test `SameSite=Lax`, path `/api/v1/auth`, no Domain; client uses module memory only, no storage APIs
 - [x] CORS allows only `CLIENT_URL` with `credentials: true`; no wildcard/reflected origin — probe: exact configured origin returned for allowed/disallowed/null/`*` origins, `Vary: Origin`, credentials true, no reflection
 - [x] Deliberate cross-origin CSRF write rejected, or SameSite strategy documented — production uses `SameSite=None; Secure`; attacker preflight gets configured origin only; form POST → 422 with no cookie; refresh cookie path excludes business routes
-- [ ] `curl -I` on `https://city-care-clinic-pearl.vercel.app` and `https://city-care-clinic-api.onrender.com/api/v1/health` → HSTS, `X-Content-Type-Options`, frame-ancestors, Referrer-Policy (repeat against staging once it exists)
-- [ ] CSP present, or its absence accepted as a documented risk
-- [ ] HTTPS enforced, HTTP redirects; SSL Labs grade A; TLS certs auto-renew; unused CNAMEs removed
-- [ ] `trust proxy = 1` matches Render; spoofed `X-Forwarded-For` cannot bypass rate limits
-- Evidence: ______
+- [x] `curl -I` on `https://city-care-clinic-pearl.vercel.app` and `https://city-care-clinic-api.onrender.com/api/v1/health` → HSTS, `X-Content-Type-Options`, frame-ancestors, Referrer-Policy (repeat against staging once it exists) — both deployed apps return all five headers after fix; no staging service exists yet, recorded as N/A
+- [x] CSP present, or its absence accepted as a documented risk — CSP on both deployed apps: client policy allows own assets/Razorpay/API, API uses strict `default-src 'none'`; both include `frame-ancestors 'none'`
+- [x] HTTPS enforced, HTTP redirects; SSL Labs grade A; TLS certs auto-renew; unused CNAMEs removed — HTTP→HTTPS 308/301, SSL Labs lowest A (client) / A+ (API), platform-managed short-lived certs, no stale custom CNAMEs in observed DNS (no zone access)
+- [x] `trust proxy = 1` matches Render; spoofed `X-Forwarded-For` cannot bypass rate limits — probe: changing leftmost spoof with same proxy-reported IP still hit 429; lock keys followed rightmost proxy IP in `auth_attempts`
+- Evidence: `C:\Users\HP\AppData\Local\Temp\opencode\testing-evidence\security-step6-cookies-cors-headers.md`
 
 ### Step 7 — Input, validation, uploads
 
