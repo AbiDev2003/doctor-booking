@@ -53,19 +53,15 @@ export async function expireStaleHolds(now: Date): Promise<number> {
               where: { id: payment.id, status: $Enums.PaymentStatus.PENDING },
               data: { status: $Enums.PaymentStatus.VOIDED },
             });
-            try {
-              await writeAudit(tx, {
-                action: "PAYMENT_VOIDED",
-                targetType: "payment",
-                targetId: payment.id,
-                actor: { id: "system", role: $Enums.UserRole.ADMIN, name: "system" },
-                before: { status: $Enums.PaymentStatus.PENDING },
-                after: { status: $Enums.PaymentStatus.VOIDED, reason: "HOLD_EXPIRED" },
-                reason: "Seat hold expired",
-              });
-            } catch {
-              // ignore audit failures
-            }
+            await writeAudit(tx, {
+              action: "PAYMENT_VOIDED",
+              targetType: "payment",
+              targetId: payment.id,
+              actor: { name: "system" },
+              before: { status: $Enums.PaymentStatus.PENDING },
+              after: { status: $Enums.PaymentStatus.VOIDED, reason: "HOLD_EXPIRED" },
+              reason: "Seat hold expired",
+            });
           }
 
           return 1;
