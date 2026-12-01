@@ -34,7 +34,10 @@ jobs:
         run: |
           npm ci
           npm ci --prefix client
-          npm ci --prefix server --include=dev
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci --include=dev
 
       - name: Typecheck (client + server)
         run: npm run typecheck
