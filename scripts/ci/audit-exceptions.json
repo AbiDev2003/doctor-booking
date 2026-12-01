@@ -1,0 +1,13 @@
+{
+  "exceptions": [
+    {
+      "id": "GHSA-7589-6fvf-x4pw",
+      "package": "effect",
+      "severity": "high",
+      "reason": "Pinned by @prisma/config@7.10.1; npm's only offered fix is a major Prisma downgrade. Accepted by AbiDev2003 on 2026-11-29 and re-reviewed for release on 2026-11-30.",
+      "approvedBy": "AbiDev2003",
+      "approvedOn": "2026-11-29",
+      "expires": "2026-12-31"
+    }
+  ]
+}

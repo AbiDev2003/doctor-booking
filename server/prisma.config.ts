@@ -28,8 +28,10 @@ export default defineConfig({
   },
   datasource: {
     // Neon migrations use the direct endpoint; PgBouncer (pooled endpoint) is
-    // transaction-mode and can leave Prisma's advisory lock held. The fallback
-    // keeps local development unchanged when only DATABASE_URL is present.
-    url: process.env.DATABASE_URL_UNPOOLED ?? env("DATABASE_URL"),
+    // transaction-mode and can leave Prisma's advisory lock held. In production
+    // the app connects as a read/write role, so deployment migrations use the
+    // owner URL from MIGRATION_DATABASE_URL instead. The fallback keeps local
+    // development unchanged when only DATABASE_URL is present.
+    url: process.env.MIGRATION_DATABASE_URL ?? process.env.DATABASE_URL_UNPOOLED ?? env("DATABASE_URL"),
   },
 });

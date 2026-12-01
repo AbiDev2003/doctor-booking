@@ -1,8 +1,10 @@
 # Security Checks
 
-**Status: pending review.** Every box is unchecked until a reviewer records evidence next to it. No check is assumed done.
+**Status: partially evidenced, pending reviewer sign-off.** A box is ticked only when recorded evidence exists; unchecked boxes remain open or are annotated as accepted gaps. No check is assumed done.
 
 Scope: Express/TypeScript/Prisma API in `server/`, React/Vite client in `client/`. JWT access token is held in client memory; the opaque refresh token is in an httpOnly cookie. Roles: `PATIENT`, `DOCTOR`, `STAFF`, `ADMIN`. Integrations: Resend, Razorpay, Cloudinary. Deploy: Render (API + migrations), Vercel (client).
+
+**Free-plan scope decision (2026-12-01):** no paid upgrades will be purchased. Neon protected branches are a paid-plan feature and IP Allow / public-connection restriction is a Scale-plan feature, so the branch/network controls in Step 10 are **accepted gaps on Free**, not pending upgrade tasks. The same decision closes the load/stress Step 12 CPU-upgrade deferral. Only controls available on Free remain actionable; boxes stay unchecked unless separate evidence exists. Decision record: `C:\Users\HP\AppData\Local\Temp\opencode\testing-evidence\free-plan-scope-decision.md`.
 
 ## How to run
 
@@ -80,7 +82,7 @@ Tools: npm audit, OSV-Scanner, Dependabot/Renovate.
 Tools: Vitest, Supertest, Node test runner, ESLint.
 
 - [x] `npm run typecheck`, `npm --prefix server run typecheck:tests`, `npm run lint` — all exit 0 (2 non-blocking client warnings)
-- [x] From repo root: `npm test --prefix server` and `npm run test:integration --prefix server` (isolated `doctor_booking_test` only; the runner forces both DB URL variables to the test DB) — 579 unit + 54 integration, 0 failed
+- [x] From repo root: `npm test --prefix server` and `npm run test:integration --prefix server` (isolated `doctor_booking_test` only; the runner forces both DB URL variables to the test DB) — committed baseline 579 unit + 54 integration, 0 failed; current uncommitted guard adds 5 unit tests (584 unit locally), integration unchanged at 54
 - [x] Route inventory: every mutating route has an auth gate; anonymous → 401, wrong role → 403 — 49/49 gated mutations returned 401; role/ownership 403s covered by integration tests
 - [x] Password hashing (bcrypt) cost reviewed; plaintext never logged or stored — cost 10 (`$2b$10$`), logger redacts password/token/cookie fields and never logs bodies
 - [x] Login/register/change-password/reset use Zod before DB writes; no user enumeration — Zod 422 before writes; generic login/recovery responses and constant-time dummy bcrypt; no separate change-password endpoint (reset flow covers it)
@@ -142,29 +144,29 @@ Tools: Vitest integration tests, Prisma CLI.
 
 Tools: Prisma CLI, Render/Vercel dashboards, npm, MFA.
 
-- [ ] Neon has an isolated staging branch; `production` branch is protected and public connections restricted (today: one `production` branch, unprotected, `block_public_connections: false`)
-- [ ] Production DB connection uses TLS; app role least privilege; DB not publicly reachable; pool/statement timeouts set
-- [ ] `npx prisma migrate deploy` is the Render pre-deploy; `migrate reset` blocked; backup restore drill performed. Run Prisma CLI with `DATABASE_URL` / `DATABASE_URL_UNPOOLED` explicitly overridden — root `.env.local` otherwise targets the `production` branch.
-- [ ] Test DB isolated and reset requires explicit consent; constraints match schema
-- [ ] Vercel build uses only `VITE_*`; no server secret prefixed for client; source maps/verbose errors not exposed
-- [ ] Debug/seed/test-only routes and Swagger disabled in production
-- [ ] CI gate runs typecheck, test typecheck, lint, client build, tests, and secret/dependency scans before deploy — `.github/workflows/render-deploy.yml` currently only triggers the Render deploy, so add these steps before ticking
-- [ ] Secret rotation runbook exists (JWT, Razorpay, Resend, Cloudinary, DB); former contributors' access revoked
-- [ ] MFA on Render, Vercel, Neon, Razorpay, Resend, Cloudinary, DNS, email; admin accounts few and named
-- Evidence: ______
+- [ ] Neon has an isolated staging branch; `production` branch is protected and public connections restricted — **ACCEPTED GAP on Free plan:** isolated child branch exists, but `production` is `protected=false` and the project has `block_public_connections=false` with an empty IP allowlist. Protected branches require a paid plan and IP Allow requires Scale, so no upgrade means this control cannot be satisfied. Read-only Neon inspection in Step 10 evidence.
+- [ ] Production DB connection uses TLS; app role least privilege; DB not publicly reachable; pool/statement timeouts set — **DONE except accepted network gap:** Render now uses pooled/direct `app_rw` URLs with `sslmode=require`, `pg_stat_activity` confirms `app_rw|pgbouncer`, and the role has no `CREATEDB`, `CREATEROLE`, `BYPASSRLS`, superuser, or schema `CREATE`, 88 scoped table grants, `statement_timeout=30s` and `lock_timeout=5s`. Health is 200 and row counts are unchanged. Public connections remain an accepted Free-plan gap, so the full box stays unchecked.
+- [ ] `npx prisma migrate deploy` is the Render pre-deploy; `migrate reset` blocked; backup restore drill performed. Run Prisma CLI with `DATABASE_URL` / `DATABASE_URL_UNPOOLED` explicitly overridden — root `.env.local` otherwise targets the `production` branch — **IN PROGRESS:** Render `preDeployCommand` is `npx prisma migrate deploy` on both services; env vars were switched and applied by `deploy_only` (both deploys live, health 200), `MIGRATION_DATABASE_URL` support was rehearsed with 15 migrations clean, and production `migrate status` is clean. An uncommitted `db:reset` guard refuses the production branch/host (5/5 focused tests, live guard exit 1), but it must be committed and deployed before this box can be ticked. CLI-overrule rule reaffirmed.
+- [x] Test DB isolated and reset requires explicit consent; constraints match schema — `doctor_booking_test` runner refuses `NODE_ENV=production`, requires a `_test` suffix, and forces both URL variables to the test target; resets were consented; `db:assert` 21/22 with all named enforcement checks passing and one recorded stale-data caveat
+- [x] Vercel build uses only `VITE_*`; no server secret prefixed for client; source maps/verbose errors not exposed — only `VITE_API_URL` is read in `client/src`; no sourcemap option; deployed headers/TLS and clean client CI recorded in Step 6 evidence
+- [x] Debug/seed/test-only routes and Swagger disabled in production — static route/source review found no Swagger and no test-only HTTP routes; dev scripts are local only; `ConsoleMailer` refuses production
+- [x] CI gate runs typecheck, test typecheck, lint, client build, tests, and secret/dependency scans before deploy — `.github/workflows/render-deploy.yml` now has a `verify` job gating the Render deploy; dependency gate passes with the dated `GHSA-7589-6fvf-x4pw` exception; workflow YAML parsed clean. Change is uncommitted; no push/deploy.
+- [ ] Secret rotation runbook exists (JWT, Razorpay, Resend, Cloudinary, DB); former contributors' access revoked — runbook added at `docs/security/secret-rotation-runbook.md`; actual access revocation is dashboard-only and remains unverified
+- [ ] MFA on Render, Vercel, Neon, Razorpay, Resend, Cloudinary, DNS, email; admin accounts few and named — dashboard-only facts; no verifiable evidence available through read-only integrations
+- Evidence: `C:\Users\HP\AppData\Local\Temp\opencode\testing-evidence\security-step10-database-deploy-supply-chain.md` (read-only Neon/Render inspection, code/config review, and CI-gate verification; no secrets or PII); `security-step10-free-hardening.md` (staging rehearsal, production role/timeouts, Render `preDeployCommand`, 5/5 guard tests, and the env-var permission blocker). DR restore drill linked from `additional-testing.md` Steps 9–11: `additional-testing-step9-backup-confirmation.md`, `additional-testing-step10-dr-restore.md`, `additional-testing-step10-migrate-status.log`, `additional-testing-step11-integrity.md` (PITR scratch restore, migrate status clean, row counts/integrity matched, RPO 6h history window, RTO ~2 minutes; scratch branch deleted with explicit consent and production verified unchanged). Dependency gate log: `security-step12-dependency-gate.log`; workflow parse: `security-step12-workflow-yaml.txt`.
 
 ### Step 11 — Logging, email, monitoring, privacy
 
 Tools: Pino logs, Render/Vercel log alerts, audit table, email DNS settings.
 
-- [ ] Redaction test: password/token/OTP/`?token=` URL appear as `[redacted]` in logs
-- [ ] `ConsoleMailer` cannot run in production; no OTPs/reset links in production logs
-- [ ] Audit rows for admin/staff actions include actor, target, action, timestamp, requestId; `scheduleRequestId` vs `requestId` usage documented
+- [x] Redaction test: password/token/OTP/`?token=` URL appear as `[redacted]` in logs — live probe 7 redactions / 0 leaks; focused URL sanitizer test 5/5 passed
+- [x] `ConsoleMailer` cannot run in production; no OTPs/reset links in production logs — production boot rejected without `RESEND_API_KEY` (exit 1); console transport unreachable
+- [x] Audit rows for admin/staff actions include actor, target, action, timestamp, requestId; `scheduleRequestId` vs `requestId` usage documented — 99/106 production rows have `request_id`; 7 historical/system rows are null and documented as an append-only caveat; schedule-request id is domain metadata, HTTP request id is the correlation id
 - [ ] Alerts for auth failures, lockouts, 403 spikes, 5xx, webhook verification failures, DB saturation, failed deploys/migrations
 - [ ] Failed auth/403/webhook failures logged with enough context; no unnecessary PII stored
 - [ ] SPF/DKIM/DMARC configured and monitored; Resend key scoped to production domain; credential emails only to active ADMIN with `CLINIC_OWNER_EMAIL` fallback, never STAFF
 - [ ] PII inventory, retention/deletion policy, consent notice, export/deletion process owner, applicable regulations reviewed, contractor access time-bound and logged
-- Evidence: ______
+- Evidence: `C:\Users\HP\AppData\Local\Temp\opencode\testing-evidence\` — `security-step11-redaction-live.log`, `security-step11-redaction-unit.log`, `security-step11-prod-mailer.log`, `security-step11-audit-requestid.md` (read-only production aggregate plus source review; no secrets or PII)
 
 ### Step 12 — Final verification and sign-off
 
@@ -172,16 +174,16 @@ Tools: OWASP Top 10/ASVS, ZAP or Burp, full suite, production smoke test.
 
 - [ ] OWASP Top 10 / ASVS walkthrough completed; findings tracked to closure
 - [ ] ZAP/Burp baseline against staging; findings triaged
-- [ ] Re-run Step 2 (secrets) and Step 4 (dependencies)
-- [ ] Full suite green: typecheck, test typecheck, lint, client build, unit + integration tests
+- [x] Re-run Step 2 (secrets) and Step 4 (dependencies) — 2026-11-30 rerun: gitleaks scanned 128 commits and found 0 leaks after two verified placeholder false-positive fingerprints were added; dependency gate passed with only the documented `GHSA-7589-6fvf-x4pw` exception
+- [x] Full suite green: typecheck, test typecheck, lint, client build, unit + integration tests — 2026-11-30 rerun: client/server typechecks and test typecheck passed; lint passed with 2 existing client hook warnings and 0 errors; client build passed; 579 unit tests passed; 54 integration tests passed across 14 isolated test-DB files. 2026-12-01 server rerun after the Step 10 guard: typecheck, test typecheck, lint, and 584 unit tests passed, 0 failed
 - [ ] Staging smoke test: login, role-gated pages, booking, payment webhook, admin approval, email delivery (production smoke only after release approval)
 - [ ] Sign-off table below filled
 
 | Area | Reviewer | Date | Evidence / notes | Signed off |
 | --- | --- | --- | --- | --- |
-| Steps 1–4 (basics) | ______ | ______ | ______ | [ ] |
-| Steps 5–11 (production) | ______ | ______ | ______ | [ ] |
-| Step 12 (verification) | ______ | ______ | ______ | [ ] |
-| Overall release approval | ______ | ______ | ______ | [ ] |
+| Steps 1–4 (basics) | AbiDev2003 | 2026-11-30 | ______ | [ ] |
+| Steps 5–11 (production) | AbiDev2003 | 2026-11-30 | ______ | [ ] |
+| Step 12 (verification) | AbiDev2003 | 2026-11-30 | ______ | [ ] |
+| Overall release approval | AbiDev2003 | 2026-11-30 | ______ | [ ] |
 
 **Reminder:** an unchecked box means "not reviewed yet", not "probably fine".

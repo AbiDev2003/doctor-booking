@@ -188,7 +188,7 @@ export default function PublicLayout() {
             </div>
           </div>
 
-          <div className="mt-10 flex flex-col gap-3 border-t border-slate-200 pt-6 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between">
+          <div className="mt-10 flex flex-col gap-3 border-t border-slate-200 pt-6 text-sm text-slate-600 sm:flex-row sm:items-center sm:justify-between">
             <p>&copy; {new Date().getFullYear()} {clinicName}. All rights reserved.</p>
             <p>Care you can book with confidence.</p>
           </div>

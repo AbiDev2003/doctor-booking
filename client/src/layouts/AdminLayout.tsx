@@ -100,7 +100,7 @@ export default function AdminLayout() {
             <div className="hidden h-6 w-px bg-slate-200 sm:block" aria-hidden="true" />
             <div className="hidden sm:block">
               <p className="text-sm font-medium text-slate-900">Admin dashboard</p>
-              <p className="text-xs text-slate-500">Clinic oversight and configuration</p>
+              <p className="text-xs text-slate-600">Clinic oversight and configuration</p>
             </div>
           </div>
 

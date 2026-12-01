@@ -15,7 +15,7 @@
     "db:migrate": "prisma migrate dev",
     "db:generate": "prisma generate",
     "db:seed": "prisma db seed",
-    "db:reset": "prisma migrate reset --force && prisma db seed",
+    "db:reset": "tsx scripts/guard-db-reset.ts && prisma migrate reset --force && prisma db seed",
     "db:assert": "tsx scripts/assert-constraints.ts",
     "dev:set-password": "tsx scripts/dev-set-password.ts",
     "dev:create-admin": "tsx scripts/dev-create-admin.ts",

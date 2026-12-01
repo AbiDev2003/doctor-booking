@@ -69,7 +69,7 @@ export default function PatientLayout() {
             <div className="hidden h-6 w-px bg-slate-200 sm:block" aria-hidden="true" />
             <div className="hidden sm:block">
               <p className="text-sm font-medium text-slate-900">Patient portal</p>
-              <p className="text-xs text-slate-500">Manage appointments and payments</p>
+              <p className="text-xs text-slate-600">Manage appointments and payments</p>
             </div>
           </div>
 

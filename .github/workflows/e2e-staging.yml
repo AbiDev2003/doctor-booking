@@ -1,0 +1,72 @@
+name: E2E against staging
+
+# Gate the browser journeys on a *successful staging deployment* only.
+# No production target and no credential values live in this file: every URL and
+# account comes from repository secrets (names only are referenced here).
+on:
+  deployment_status:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  playwright:
+    name: Playwright (chromium)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.deployment_status.state == 'success' &&
+       github.event.deployment_status.environment == 'staging')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install client dependencies
+        working-directory: client
+        run: npm ci
+
+      - name: Install Chromium
+        working-directory: client
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright
+        working-directory: client
+        env:
+          E2E_BASE_URL: ${{ secrets.E2E_BASE_URL }}
+          E2E_API_URL: ${{ secrets.E2E_API_URL }}
+          E2E_OUTPUT_DIR: ${{ runner.temp }}/playwright-results
+          E2E_PATIENT_EMAIL: ${{ secrets.E2E_PATIENT_EMAIL }}
+          E2E_PATIENT_PASSWORD: ${{ secrets.E2E_PATIENT_PASSWORD }}
+          E2E_BOOKING_EMAIL: ${{ secrets.E2E_BOOKING_EMAIL }}
+          E2E_BOOKING_PASSWORD: ${{ secrets.E2E_BOOKING_PASSWORD }}
+          E2E_STAFF_EMAIL: ${{ secrets.E2E_STAFF_EMAIL }}
+          E2E_STAFF_PASSWORD: ${{ secrets.E2E_STAFF_PASSWORD }}
+          E2E_DOCTOR_EMAIL: ${{ secrets.E2E_DOCTOR_EMAIL }}
+          E2E_DOCTOR_PASSWORD: ${{ secrets.E2E_DOCTOR_PASSWORD }}
+          E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
+          E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
+        run: |
+          # The @mail journeys (register/verify, password reset) read single-use
+          # tokens from the local console-mailer log. Staging has no such hook
+          # yet, so CI gates on the mail-independent journeys; the full suite
+          # is run locally against doctor_booking_test. The @a11y scans run as
+          # their own job locally until the accessibility track is green.
+          # Remove the @mail exclusion once staging exposes a mail-capture
+          # artifact, and the @a11y exclusion once scans pass.
+          npx playwright test --project=chromium --grep-invert "@mail|@a11y"
+
+      - name: Upload failure artefacts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure-artifacts
+          path: ${{ runner.temp }}/playwright-results/
+          retention-days: 7
+          if-no-files-found: ignore

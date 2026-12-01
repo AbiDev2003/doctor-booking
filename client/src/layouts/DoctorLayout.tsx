@@ -69,7 +69,7 @@ export default function DoctorLayout() {
             <div className="hidden h-6 w-px bg-slate-200 sm:block" aria-hidden="true" />
             <div className="hidden sm:block">
               <p className="text-sm font-medium text-slate-900">Doctor portal</p>
-              <p className="text-xs text-slate-500">Manage your schedule and queue</p>
+              <p className="text-xs text-slate-600">Manage your schedule and queue</p>
             </div>
           </div>
 

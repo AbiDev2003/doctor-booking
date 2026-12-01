@@ -474,7 +474,7 @@ async function main(): Promise<void> {
     /* I. Credential query parameters never reach the request log. */
     const sanitized = sanitizeRequestUrl("/api/v1/auth/verify-email?token=live-secret&next=%2Fhome");
     expect(!sanitized.includes("live-secret"), "sanitizeRequestUrl leaked a token");
-    expect(sanitized.includes("token=REDACTED"), "sanitizeRequestUrl did not mark the token");
+    expect(sanitized.includes("token=[redacted]"), "sanitizeRequestUrl did not mark the token");
     expect(sanitized.includes("next=%2Fhome"), "sanitizeRequestUrl damaged an unrelated parameter");
     console.log("I. Token/OTP query parameters are redacted from logged request URLs.");
 

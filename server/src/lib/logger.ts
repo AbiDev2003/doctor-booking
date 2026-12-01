@@ -24,17 +24,30 @@ export function sanitizeRequestUrl(url: string): string {
   if (queryStart === -1) return url;
 
   const path = url.slice(0, queryStart);
-  const params = new URLSearchParams(url.slice(queryStart + 1));
   let changed = false;
 
-  for (const key of [...params.keys()]) {
-    if (SENSITIVE_QUERY_PARAMS.has(key.toLowerCase())) {
-      params.set(key, "REDACTED");
+  // Rebuild the query manually rather than through URLSearchParams: the
+  // redaction marker must reach logs verbatim as `[redacted]`, and encoding it
+  // as `%5Bredacted%5D` would make log grep rules miss the credential marker.
+  const query = url
+    .slice(queryStart + 1)
+    .split("&")
+    .map((part) => {
+      const equals = part.indexOf("=");
+      const rawKey = equals === -1 ? part : part.slice(0, equals);
+      let key = rawKey;
+      try {
+        key = decodeURIComponent(rawKey.replace(/\+/g, " "));
+      } catch {
+        // Malformed encodings stay comparable as written.
+      }
+      if (!SENSITIVE_QUERY_PARAMS.has(key.toLowerCase())) return part;
       changed = true;
-    }
-  }
+      return `${rawKey}=[redacted]`;
+    })
+    .join("&");
 
-  return changed ? `${path}?${params.toString()}` : url;
+  return changed ? `${path}?${query}` : url;
 }
 
 export const logger = pino({
