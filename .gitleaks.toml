@@ -1,0 +1,14 @@
+title = "Doctor Booking Gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+  [[rules.allowlists]]
+  description = "The example JWT value is a placeholder, not a credential."
+  condition = "AND"
+  regexTarget = "match"
+  regexes = [ '''replace-with-48-byte-hex''' ]
+  paths = [ '''^server/\.env\.example$''' ]
