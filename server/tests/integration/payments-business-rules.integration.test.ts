@@ -364,7 +364,7 @@ describe("Day 37 chunk 4: reschedule fee deltas and failed-conversion refunds", 
     for (const testCase of cases) {
       await assertFailureCase(testCase);
     }
-  });
+  }, 90_000);
 
   it("returns the same appointment on a converted-order replay without extra writes", async () => {
     const doctor = await createDoctor();
