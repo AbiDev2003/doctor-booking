@@ -36,14 +36,18 @@ Each role gets a focused workspace: patients manage their bookings and profile, 
 
 **Tooling**
 
-[![Vitest](https://img.shields.io/badge/Vitest-6E9F18?style=for-the-badge&logo=vitest&logoColor=white)](https://vitest.dev/)
 [![ESLint](https://img.shields.io/badge/ESLint-4B32C3?style=for-the-badge&logo=eslint&logoColor=white)](https://eslint.org/)
+
+**Testing & security**
+
+[![Vitest](https://img.shields.io/badge/Vitest-6E9F18?style=for-the-badge&logo=vitest&logoColor=white)](https://vitest.dev/)
+[![Playwright](https://img.shields.io/badge/Playwright-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)](https://playwright.dev/)
+[![k6](https://img.shields.io/badge/k6-7D64FF?style=for-the-badge&logo=k6&logoColor=white)](https://grafana.com/oss/k6/)
+[![OWASP](https://img.shields.io/badge/OWASP-000000?style=for-the-badge&logo=owasp&logoColor=white)](https://owasp.org/)
 
 TypeScript and Zod are shared by both apps, so form shapes and API contracts stay in sync from the browser to the database boundary.
 
 ## Screenshots
-
-> Drop the capture files into `docs/screenshots/` with the filenames below (or repoint these paths to hosted images) to complete this section.
 
 | Public landing page | Doctor profile and slot booking |
 | --- | --- |
@@ -59,6 +63,7 @@ TypeScript and Zod are shared by both apps, so form shapes and API contracts sta
 doctor-booking/
 ├── client/                       # Vite + React single-page app
 │   ├── public/
+│   ├── e2e/                      # Playwright browser journeys
 │   └── src/
 │       ├── components/           # Shared UI, auth, payment and staff widgets
 │       │   ├── auth/
@@ -79,7 +84,7 @@ doctor-booking/
 │   │   └── seed.ts               # Clinic defaults and initial accounts
 │   ├── scripts/                  # Bootstrap, seeds, dev helpers, DB assertions
 │   ├── src/
-│   │   ├── jobs/                 # Reminders, auto-cancel, hold expiry, slot generation
+│   │   ├── jobs/                 # Reminders, attendance follow-ups, auto-cancel, hold expiry, slot generation
 │   │   ├── lib/                  # Cross-cutting helpers (auth, fees, guards, mailer, ...)
 │   │   ├── middleware/           # Auth, RBAC, rate limit, request id, errors
 │   │   ├── routes/               # HTTP layer: parse, authorize, shape responses
@@ -146,8 +151,7 @@ in `server/prisma/seed.ts`. `npm run db:reset` is destructive: it re-runs every 
 and re-seeds. `npm run db:assert` checks the hand-written DB constraints and enum
 discipline against the current database.
 
-The full schema now arrives through Prisma migrations; the old Day 3 placeholder table is
-long gone.
+The schema is managed through Prisma migrations.
 
 ## Appointment lifecycle
 
@@ -219,8 +223,7 @@ flowchart TD
   When disruptions overlap, the first marker wins.
 - A window that any appointment references cannot be deleted; removing an unused
   window simply reopens its slots.
-- The sweep body is implemented today. Interval scheduling lands with the Phase 7
-  jobs.
+- The scheduler runs the auto-cancel sweep every 60 seconds, after the slot ends.
 
 ## Auth and sessions
 
@@ -298,7 +301,7 @@ sequenceDiagram
 
 ## Payments
 
-Days 23–26 cover both money paths, and the payment phase is complete on the server:
+The server supports both payment paths:
 
 - **Pay online** — Razorpay hosted checkout. A short `SeatHold` reserves the seat
   before any money moves; a valid signature converts the hold into exactly one
@@ -441,8 +444,8 @@ Code map: `paymentOrder.service.ts` (hold + order), `paymentConvert.service.ts`
 - **Queue in-transaction**: `queueNotification(client, input)` writes a `PENDING` `Notification` inside the caller's transaction so intent commits with the state change.
 - **Dispatch post-commit**: `dispatchNotification(notificationId, content)` reads the row and calls the mailer. `dispatchNotificationInBackground()` uses `setImmediate()` for fire-and-forget delivery (never blocks HTTP/jobs).
 - **Templates**: All appointment/payment emails live in `server/src/lib/emailTemplates.ts` (`appointmentBookedEmail`, `appointmentCancelledEmail`, `appointmentRescheduledEmail`, `appointmentRejectedEmail`, `doctorUnavailableEmail`, `appointmentAutoCancelledEmail`, `paymentReceiptEmail`, `refundCompletedEmail`, `appointmentReminderEmail`).
-- **Scheduler**: `server/src/jobs/scheduler.ts` runs `runStartupJobs()` before `app.listen()` (hold-expiry sweep), then `startScheduler()` sets intervals (reminders/auto-cancel/hold-expiry every 60s, slot generation every 5min). No Redis/queue.
-- **Jobs**: `sendAppointmentReminders()` dedupes by existing `APPOINTMENT_REMINDER` row and only emails `CONFIRMED` appointments with patient emails in `now + reminderLeadMinutes ± 2min`. `expireStaleHolds()` releases expired holds, decrements `heldCount` safely, best-effort voids tied `PENDING` payments. `runAutoCancel()` calls `autoCancelAfterSlotEnd()`. `runSlotGeneration()` calls `materializeSlots()`.
+- **Scheduler**: `server/src/jobs/scheduler.ts` runs `runStartupJobs()` before `app.listen()` (hold-expiry sweep), then `startScheduler()` sets intervals (reminders/auto-cancel/hold-expiry every 60s; attendance follow-ups and slot generation every 5min). No Redis/queue.
+- **Jobs**: `sendAppointmentReminders()` dedupes by existing `APPOINTMENT_REMINDER` row and only emails `CONFIRMED` appointments with patient emails in `now + reminderLeadMinutes ± 2min`. `sendUnclosedBookingReminders()` nudges the desk every 5min. `expireStaleHolds()` releases expired holds, decrements `heldCount` safely, and best-effort voids tied `PENDING` payments. `runAutoCancel()` calls `autoCancelAfterSlotEnd()`; `runSlotGeneration()` calls `materializeSlots()`.
 
 ### Quick Overview
 
@@ -460,11 +463,12 @@ flowchart TD
   J["server.ts"] --> K["runStartupJobs() before app.listen()\n→ expireStaleHolds()"]
   K --> L["app.listen()"]
   L --> M["startScheduler() after listen()"]
-  M --> N["Intervals: 60s (reminders / auto-cancel / hold-expiry)\n5 min (slot generation)"]
+  M --> N["Intervals: 60s (reminders / auto-cancel / hold-expiry)\n5 min (attendance follow-up / slot generation)"]
   N --> O["sendAppointmentReminders(now)\n(Dedupe by APPOINTMENT_REMINDER, T+lead ± 2m)"]
   N --> P["runAutoCancel(now) → autoCancelAfterSlotEnd(now)"]
   N --> Q["expireStaleHolds(now)"]
   N --> R["runSlotGeneration() → materializeSlots()"]
+  N --> S["sendUnclosedBookingReminders(now)"]
   O --> B
 
     classDef hold fill:transparent,stroke:#9ca3af,stroke-width:1px,color:#fff
@@ -475,7 +479,7 @@ flowchart TD
     classDef refund fill:transparent,stroke:#9ca3af,stroke-width:1px,color:#fff
     classDef auto fill:transparent,stroke:#9ca3af,stroke-width:1px,color:#fff
     classDef late fill:transparent,stroke:#9ca3af,stroke-width:1px,color:#fff
-    class A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R book
+    class A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R,S book
 ```
 
 ### Detailed Code Flow
@@ -525,6 +529,7 @@ sequenceDiagram
         end
     end
     JOB->>JOB: runAutoCancel(now)/expireStaleHolds(now) every 60s
+    JOB->>JOB: sendUnclosedBookingReminders(now) every 5min
     JOB->>JOB: runSlotGeneration() every 5min
 ```
 
@@ -539,10 +544,81 @@ npm test
 npm run db:assert
 ```
 
-The database-backed suite is destructive to its own isolated database. From `server/`,
-unset any inherited `DATABASE_URL`/`TEST_DATABASE_URL`, confirm `TEST_DATABASE_URL` ends
-in `_test`, then run `npm run test:integration`. It resets and re-migrates that test
-database before running Vitest; never point it at data you want to keep.
+The database-backed suite resets its isolated database. `npm run test:integration`
+requires `TEST_DATABASE_URL` to end in `_test`, rejects production mode and the app
+database, and overrides both database URL variables before resetting and running
+Vitest. The recorded run reset no production rows. Never point it at data you want
+to keep.
+
+## Testing & security
+
+These are dated evidence snapshots, not fresh checks from this README update. Tests,
+scans, and deployments were not rerun. Order 6 was closed administratively; this is
+not a security certification or release approval.
+
+### Test results
+
+- **Server baseline (`feedc6f`):** 633 passed (579 unit + 54 database integration), across 74 unit suites, 14 integration files, and 35 test files; runtimes were about 3.24s and 47.43s. A later 2026-12-01 run passed 584/584 unit tests after five additions; lint and server/test typechecks passed, but integration was not rerun. The older 616-test `2567f47` snapshot is superseded. Current tree: 36 server test files and 7 client E2E specs.
+- **Focused coverage:** 320 doctor role/state combinations (zero gaps), 8 refusal-code and 6 bookability checks; 6 RBAC, 5 ownership, 5 URL-redaction; 5 payment-signature and 4 raw-body HMAC; rate-limit/lockout groups of 8 and 11; 5 slot-planning checks including DST gaps/fallback, midnight rollover and invalid dates; 7 appointment-transition and 4 clock-wall checks. Focused DB-free security tests passed 32/32; reset-guard tests passed 5/5.
+- **Recorded checks:** root typecheck/lint; client/server builds; server unit, integration, and test typechecks. A client build transformed 2,380 modules (CSS 74.23 kB / 12.93 kB gzip; JS 908.41 kB / 242.50 kB gzip). At `2567f47`, local/live CSS matched at 74,233 bytes.
+- **Browser and accessibility:** Playwright recorded 6 tests in 5 specs against local/preview using disposable accounts and the isolated DB. Journeys covered auth, booking/staff, recovery, approvals, history, and reminders. Staging sign-off is incomplete: the current staging workflow excludes `@mail` and `@a11y` until mail capture and scans are available. Final axe rerun: 12 checks, 0 serious/critical violations; Lighthouse: 100 on 11 pages; manual accessibility: 5 checks across 11 pages for keyboard flow, labels/errors, names/alt text, contrast, and 200% zoom. Login/booking screen-reader smoke was operator-reported as passing.
+
+### Load, database, and recovery
+
+Load runs used an isolated Neon branch and Render staging, never production:
+
+| Run | Recorded result |
+| --- | --- |
+| 1 virtual user | 35/35 checks; 0 read failures; read p95 361.6 ms |
+| 20 virtual users | 6,430 requests / 8.239 RPS; p95 618.5 ms exceeded the 500 ms target; 0% read errors |
+| 50 virtual users | 14,414 requests / 18.217 RPS; p95 1.2 s; 0% errors; Render CPU ~92.5%, memory ~34%, Neon connections 10/901 |
+| 75 virtual users | First hard failure: 1.13% errors, p95 2.56 s, CPU saturated; higher ladder stopped |
+| Autocannon, separate workload | 50 connections; avg 38.14 RPS; p50 1.604 s, p99 2.708 s, max 2.917 s; no errors |
+
+The recorded conservative limit is **up to 14 concurrent users / about 6 RPS** on
+the tested Free-plan setup; 20- and 50-user latency targets failed, and no paid-CPU
+retest was done. Ten concurrent bookings for one slot produced 6 accepted / 4
+rejected, with no duplicate active booking or capacity violation; created bookings
+were cancelled. Write-journey p95 was 800.09 ms with no failures. `db:assert` was
+21/22; the one failure was attributed to pre-existing stale derived-time data.
+
+A Neon PITR drill restored to a scratch branch: 6-hour history window, ~117-second
+RTO, 15 migrations up to date, empty schema diff, and matching row-count/integrity
+aggregates; production remained unchanged. The Free plan had no scheduled snapshot.
+A separate local/Neon comparison matched users 25, doctors 5, clinics 1, appointments
+9, slots 264, schedules 16; mutable rows differed (audit 91/94, auth attempts
+140/143, doctor history 27/29, refresh tokens 150/157), so it was not full equality.
+Different snapshots counted 20 tables/8 migrations and later 15 migrations up to
+date; do not combine them. A `2567f47` deployment snapshot recorded Vercel READY,
+Render `{"status":"ok","db":"up"}`, public endpoints HTTP 200, and one API-triggered
+deployment with no duplicate native deployment.
+
+### Security posture and open items
+
+- **Recorded controls:** bcrypt hashes; short-lived JWTs and hashed, rotating refresh tokens; DB-backed role/status checks, ownership gates and lockouts; parameterized SQL; transactional booking, payment and refund rules; exact-origin CORS, security headers, bounded inputs/uploads, raw-byte webhook HMAC, and no user-controlled server-side fetch path found in the source review.
+- **Scans and probes:** Gitleaks covered 128 commits with 0 leaks after two verified placeholder false-positive fingerprints; dependency gate passed with the documented `GHSA-7589-6fvf-x4pw` exception. Logging probes recorded 7 sensitive-value redactions / 0 leaks; URL sanitizer 5/5. Production rejected the console mailer without a Resend key. Uploads are JPG/PNG/WebP, max 2 MB; Cloudinary stores public doctor images, not patient documents.
+- **Database/deployment:** The recorded production role was least-privilege `app_rw`, TLS-required, with 30s statement and 5s lock timeouts. The old deploy workflow was removed (`1d5f5bc`); Render auto-deploys from `main`. The remaining `e2e-staging.yml` workflow runs staging tests only and does not deploy. A plan/spec audit used 3 passes over 26 candidates, found 7 high- and 6 medium-severity contradictions, and recorded a clean final pass; this was not penetration testing.
+- **Open or unverified:** Low CSRF/session-disruption risk remains (split-domain refresh cookie uses `SameSite=None`; no Origin/CSRF validation found; no account-takeover impact assessed). Full OWASP/ASVS, staging DAST/smoke, A01 integration proof, and reviewer sign-off are incomplete. Neon Free lacks branch protection/IP allow-listing; MFA, provider access reviews, and remaining credential rotation are unverified. Malware scanning is an accepted gap. A STAFF-exclusion email assertion was not run without `TEST_DATABASE_URL`; reset guard passed 5/5 but production deployment status is unverified.
+- **Checklist status:** Security Steps 1–9 recorded complete; Step 10 partial, Step 11 partial, Step 12 incomplete. Accessibility and recovery evidence exists, but overall sign-off remains partial. No critical/high application vulnerability was confirmed in the partial source review; that is not a full assessment.
+
+### Monitoring and privacy
+
+Render failure-only notifications are configured and the user confirmed the mailbox is
+monitored; `/api/v1/health` returns 503 when the DB is unavailable. Actual alert
+delivery and sustained-5xx alert coverage were not tested. Resend's sending domain
+was verified, a sending-only key deployed, and the previous full-access key revoked;
+SPF/DKIM were present, while DMARC remains `p=none` without `rua`.
+
+Resend receives email recipients/content, Razorpay order/refund amounts and IDs,
+Cloudinary public doctor images, and Neon/Render/Vercel host their respective data
+and services; rendered email bodies are not stored in notification rows. Exact
+account-specific provider retention was not verified; Render publishes 7/14/30-day
+log retention by plan, but the active plan/settings were not confirmed. There is no
+app cleanup job; account deletion anonymizes basic identity and revokes sessions
+while preserving appointment, payment/refund, audit/history, and notification
+records. Privacy notice, jurisdiction review, public data-request contact, retention
+checks, DMARC reporting, and cleanup were deferred before real patient data or clinic
+operations.
 
 ## Operations
 
@@ -570,4 +646,4 @@ verifies the Razorpay webhook HMAC over raw bytes before conversion.
 
 ## Docs
 
-- `plan.md` — full specification
+- [Secret rotation runbook](docs/security/secret-rotation-runbook.md)
