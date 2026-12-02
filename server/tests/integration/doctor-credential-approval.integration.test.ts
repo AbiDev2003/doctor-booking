@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { createApp } from "../../src/app.js";
 import { $Enums } from "../../src/generated/prisma/client.js";
 import { prisma } from "../../src/lib/prisma.js";
-import { createAdmin, createClinic, createLoginDoctor } from "./factories.js";
+import { createAdmin, createClinic, createLoginDoctor, createStaff } from "./factories.js";
 
 const app = createApp();
 
@@ -25,6 +25,7 @@ describe("doctor credential change approval", () => {
     await createClinic();
     const doctorAccount = await createLoginDoctor({ fullName: "Approval Doctor" });
     const admin = await createAdmin();
+    const staff = await createStaff();
     const [doctorToken, adminToken] = await Promise.all([
       login(doctorAccount.user.email, doctorAccount.password),
       login(admin.user.email, admin.password),
@@ -63,13 +64,15 @@ describe("doctor credential change approval", () => {
       specialization: "Cardiology",
     });
 
-    const notifications = await prisma.notification.findMany({
+    const credentialNotifications = await prisma.notification.findMany({
       where: {
         type: $Enums.NotificationType.DOCTOR_CREDENTIAL_CHANGE_REQUESTED,
-        recipient: admin.user.email ?? "",
+        recipient: { in: [admin.user.email ?? "", staff.user.email ?? ""] },
       },
+      select: { recipient: true },
     });
-    expect(notifications.length).toBeGreaterThanOrEqual(1);
+    expect(credentialNotifications.map(({ recipient }) => recipient)).toContain(admin.user.email);
+    expect(credentialNotifications.map(({ recipient }) => recipient)).not.toContain(staff.user.email);
 
     const adminQueue = await request(app)
       .get("/api/v1/admin/doctor-credential-requests?status=PENDING")

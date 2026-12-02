@@ -433,10 +433,8 @@ render deploys list srv-dc42lu8u01pc73emqong -o json
 
 These are not blockers:
 
-1. Delete `pendingtask.md` after final confirmation.
-2. Rotate the Resend API key because it appeared in earlier diagnostic output.
-3. If `citycareclinic.xyz` is attached to Vercel later:
+1. If `citycareclinic.xyz` is attached to Vercel later:
    - update Render `CLIENT_URL`;
    - update README live URLs.
-4. Confirm Hostinger `.xyz` auto-renew/autopay or set a renewal reminder.
-5. If reminder emails need strict scheduling, use an external cron/VPS; in-process scheduling is unreliable on sleeping hosts.
+2. Confirm Hostinger `.xyz` auto-renew/autopay or set a renewal reminder.
+3. If reminder emails need strict scheduling, use an external cron/VPS; in-process scheduling is unreliable on sleeping hosts.

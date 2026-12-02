@@ -571,5 +571,3 @@ verifies the Razorpay webhook HMAC over raw bytes before conversion.
 ## Docs
 
 - `plan.md` — full specification
-- `code-plan.md` — day-by-day build order
-- `loopholes.md` — known gaps in the spec
