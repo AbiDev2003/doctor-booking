@@ -6,18 +6,8 @@ import type { AppointmentDto } from "./appointments.js";
 export * from "../shared/validation/staff.js";
 
 /**
- * plan.md §16/§29 — the front desk's request and response shapes (Day 32).
- *
- * Two rules shape everything here:
- *
- * - **The desk is a trusted operator, but not an author of server facts.** A
- *   booking body carries the slot and the patient's identity; the fee, doctor,
- *   status, capacity decision and booking time are derived inside the service,
- *   exactly like Day 19's patient self-booking.
- * - **The desk needs contact details the doctor's queue masks.** §28 masks a
- *   patient's phone for the doctor; the front desk's job is calling the patient
- *   back, so its queue carries the full E.164 value. Both DTOs are staff-only
- *   surfaces, and the route gate is the security boundary.
+ * Front-desk request and response schemas.
+ * Booking services derive doctor, fee, status, capacity, and time; staff-only views include full contact details for callbacks.
  */
 
 /** A clinic-local `YYYY-MM-DD` calendar date. */

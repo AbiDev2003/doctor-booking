@@ -5,39 +5,10 @@ import { encodeAuditCursor, type AuditCursor } from "../lib/auditCursor.js";
 import type { AuditLogDto, AuditPageDto } from "../schemas/audit.js";
 
 /**
- * plan.md §20 — the append-only audit row, written inside the same transaction
- * as the change it records.
- *
- * **Why it takes a `DbClient` and not the root client.** Every audit row in
- * this system is part of the write it describes: a deactivation without its
- * audit row (§5.1), a password reset without its actor and method (§6.2), a
- * deletion without its before/after PII snapshot (§6.1) are all partial states
- * the plan forbids. Taking the transaction client is what makes "the change and
- * its audit commit together or not at all" a property of the type signature
- * rather than of caller discipline.
- *
- * **Why it throws instead of swallowing.** The one deliberately best-effort
- * write in this codebase is `recordFailureQuietly` (rateLimit.service.ts),
- * where a lost row weakens a limiter by one count and replacing a 401 with a
- * 500 would be worse than the loss. Here the audit row *is* the product: §20
- * requires it, and a silently dropped row is the exact failure an immutable
- * record exists to prevent. Callers that must not fail closed (none today)
- * would need their own documented decision, not a default.
- *
- * **Why there is no update or delete path.** §20: a row is created once and
- * can never be updated or deleted — enforced here by exposing insert-and-read
- * only (`writeAudit` + Day 20's `listAuditEntries`), and asserted at both the
- * database level (`scripts/assert-constraints.ts`) and the module level
- * (`tests/audit.test.ts`, which pins that no mutator is ever exported). No
- * `updateAudit`, `deleteAudit`, or upsert will be added.
- *
- * `action` is free SCREAMING_SNAKE text, never an enum (schema.prisma: AuditLog
- * comment): §20 lists examples, and a closed enum would turn every new audited
- * action into a migration.
- *
- * `targetType` is a lowercase noun — `'user'`, `'slot'`, `'seat_hold'` —
- * matching the words the schema comment and Day 6's constraint script use
- * (`'slot'`), so the polymorphic column reads the same wherever it appears.
+ * Writes append-only audit records in the same transaction as the change they describe.
+ * Audit failures are fatal; silently dropping a required record would leave an incomplete state.
+ * This service exposes insert and read operations only. Actions remain strings to avoid a migration for each new action.
+ * Target types use lowercase nouns such as `user`, `slot`, and `seat_hold`.
  */
 export interface AuditEntry {
   readonly action: string;

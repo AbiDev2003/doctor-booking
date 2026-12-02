@@ -3,46 +3,10 @@ import { AppError } from "./appError.js";
 import { assertReasonPresent } from "./transitionGuard.js";
 
 /**
- * plan.md §14 / §8.5 — the pure half of appointment rescheduling, Day 22.
- *
- * Same split as `transitionGuard.ts`, `bookingGuard.ts` and `slotGuard.ts`:
- * every judgment here is a property of inputs the caller has already fetched
- * (the appointment's status, the two slot ids, the actor's role, the two fee
- * numbers), so it is unit-testable with no database (`tests/rescheduleGuard.test.ts`)
- * while the DB-backed races belong to `scripts/day22-dod.ts`.
- *
- * What lives here:
- *
- * 1. **Who may reschedule** — PATIENT / ADMIN / STAFF only (a doctor never
- *    mutates an appointment, §4/§28, the Day 21 posture), a patient only their
- *    OWN booking, and a patient only within the SAME doctor (§14's locked
- *    scope: a cross-doctor move for a patient is a cancel-and-rebook the plan
- *    refuses to call a reschedule). STAFF/ADMIN may cross doctors.
- * 2. **What may be rescheduled** — a `CONFIRMED` row only, moving to a
- *    different slot. `RESCHEDULED` is a history event, never a status (§13/§14),
- *    so the row's status never changes on this path; an ARRIVED (in-progress)
- *    or terminal booking is refused with the same 409 code the §13 matrix uses.
- * 3. **The reason rule** — mandatory for STAFF/ADMIN (every staff reschedule is
- *    an audited §20 action with a reason), optional for a patient, mirroring
- *    Day 21's cancel split. The HTTP schema refuses a blank reason first; this
- *    is the service-side twin every caller gets.
- * 4. **The fee-delta branch (§14)** — `delta = nextFee − feeAmount` (the
- *    booking-time snapshot), classified against whether the appointment has a
- *    PAID payment row. See `classifyRescheduleDelta` for why the money itself
- *    is settled differently before and after Phase 6.
- *
- * Deliberately NOT here:
- *
- * - **The patient's §8.5 cutoff wall** — it is literally `assertPatientCancelAllowed`
- *   (transitionGuard.ts) with the same clinic-caused waiver, so §14's "rescheduling
- *   follows the same rule" is one shared function rather than a second copy that
- *   can drift. The service calls it directly; Day 22's test suite inherits
- *   transitionGuard.test.ts's coverage of it.
- * - **Target-slot bookability and capacity** — Day 19's `assertSlotBookableForBooking`
- *   judges the non-capacity conditions and the atomic guarded `UPDATE` judges
- *   fullness, exactly as booking does. A reschedule is a booking into a new slot
- *   with a seat released from the old one, so it reuses the same guards rather
- *   than restating them.
+ * Pure rescheduling rules based on the appointment, slots, actor, and fees fetched by the caller.
+ * Patients may move only their own booking to another slot with the same doctor; STAFF/ADMIN may cross doctors.
+ * Only CONFIRMED bookings can move. STAFF/ADMIN must provide a reason; patients may omit it.
+ * Reuse the cancellation cutoff and booking guards; classify fee changes against the booking-time fee and payment status.
  */
 
 /** §14/§13: only a CONFIRMED booking moves. ARRIVED is in progress; the rest are terminal or unreachable. */
@@ -161,40 +125,9 @@ export interface RescheduleDeltaPlan {
 }
 
 /**
- * §14's price rule, classified: `delta = nextFee − feeAmount` where `feeAmount`
- * is the booking-time snapshot (never re-derived from a "current" fee — §14's
- * whole point is that a later fee change never rewrites what was agreed).
- *
- * **Why the settlement differs by payment state.** §14 says delta>0 is paid
- * "through the normal payment flow before the move commits" and delta<0 is
- * refunded automatically — but that flow is Phase 6 (Days 23–26), which this
- * day precedes, and today every appointment is pay-at-clinic with zero `Payment`
- * rows. So:
- *
- * - **No PAID payment** (every appointment until Day 24, and every pay-at-clinic
- *   booking forever): there is no money standing, so nothing can be collected
- *   or returned through a gateway. The settlement is the SNAPSHOT ITSELF — the
- *   service writes `feeAmount = nextFee`, and the desk later collects that at
- *   the clinic (Day 26 records `feeAmount`). The delta still lands in the
- *   `AppointmentHistory` metadata, so the move stays auditable. This is not
- *   "rewriting what the patient agreed to": a reschedule is a new agreement,
- *   and updating the snapshot is what keeps the later cancellation refund
- *   arithmetic (Day 25) anchored to what is actually owed.
- * - **PAID payment + delta > 0** — the patient owes MORE money and the flow
- *   that could take it does not exist yet: refuse. `PAYMENT_REQUIRED` is a
- *   guaranteed no-op until Phase 6, exactly like Day 21's `assertNoPendingPayment`
- *   wall: the guard is in place before money rows exist, so Phase 6 wires the
- *   collection behind an already-enforced invariant instead of reopening this day.
- * - **PAID payment + delta < 0** — money IS standing, so the difference is owed
- *   back: queue a `PENDING` `Refund` with `kind = RESCHEDULE_DELTA` (the enum
- *   exists for exactly this, schema.prisma:176), keyed by `(paymentId, kind)`
- *   so a retried reschedule cannot double-refund. The gateway call is Day 25's
- *   executor; until then the row is the durable "this refund is owed" record
- *   (§14: every delta is written to the payment trail).
- *
- * Unreachable-with-money branches are classified here rather than omitted so
- * the whole §14 rule is one testable function and Phase 6 has no decision left
- * to make.
+ * Classifies the fee delta against the booking-time fee snapshot and payment status.
+ * Unpaid bookings update the fee snapshot and record the delta in history.
+ * A paid booking with a higher fee is rejected; a lower fee queues an idempotent refund.
  */
 export function classifyRescheduleDelta(
   currentFeeAmount: number,

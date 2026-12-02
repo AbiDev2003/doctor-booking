@@ -15,18 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 
 /**
- * §5.1 claim portal — where an invited doctor, staff member or admin sets
- * their first password. Deliberately a page of its own, not a reuse of
- * /reset-password (decision D1): the two flows share a token mechanic but
- * not a story. A reset says "you forgot"; this says "you were invited" —
- * and the token behind it has its own purpose and a one-hour lifetime
- * (decision D3), so collapsing them would make one page's copy a lie about
- * the other flow's expiry.
- *
- * The page reads the token from the query string and never echoes it back on
- * error — the server answers a bad, expired or already-used token with one
- * generic message (no oracle for which), and this page repeats it verbatim
- * on the banner rather than narrowing it here.
+ * First-password setup for invited users, separate from password reset because the tokens have different purposes and expiry.
+ * The token is never echoed; invalid, expired, and used tokens show the same server message.
  */
 export default function ClaimAccount() {
   const [params] = useSearchParams();

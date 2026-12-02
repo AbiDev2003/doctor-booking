@@ -8,39 +8,10 @@ import type { TemplateWindow } from "../../lib/slotPlan.js";
 import { getClinicSettings } from "../clinic.service.js";
 
 /**
- * plan.md §11, §10, §3.2 — materialising dated Slots from a weekly template,
- * Day 15.
- *
- * The generator is the write half of §11: for every bookable doctor, every
- * template window is turned into one `Slot` row per clinic-local date inside
- * `[today, today + bookingHorizonDays]` (inclusive of today, decision 8 —
- * whether today's elapsed windows are *bookable* is Day 17's filter, not
- * this function's).
- *
- * **Idempotency is the whole-date skip, then `skipDuplicates` (decision 1).**
- * A date that already carries ANY slot for the doctor is skipped wholesale —
- * template edits therefore apply only to not-yet-generated dates, exactly as
- * §11 requires, and already-generated slots are corrected through Day 16's
- * slot-edit path rather than silently regenerated. The unique key
- * `(doctorId, slotDate, startTime)` plus `createMany({ skipDuplicates: true })`
- * is the race net underneath: two concurrent runs (or a run racing a manual
- * slot create) both plan the same rows and the database keeps one of each.
- *
- * **Bookable means §5's rule, applied as a WHERE** — `VERIFIED AND
- * suspendedAt IS NULL` — the same two columns `isBookable` reads. A suspended
- * or unverified doctor's template is untouched; when they are verified or
- * un-suspended, `verifyDoctor`/`unsuspendDoctor` re-invoke this function and
- * the horizon fills in one pass (§5.2's "materialisation resumes").
- *
- * **Every instant goes through `localDateTimeToUtc` (§3.2).** A window whose
- * wall clock does not exist in the clinic's zone (the spring-forward gap) is
- * skipped and logged, never written as an invented instant — the §3.2 rule,
- * and the reason the zone comes from the Clinic row rather than the host or
- * the env var.
- *
- * No audit rows: a materialised slot is derived data, not a human action
- * (locked decision 6). The Pino log line per run is the record. Template CRUD
- * itself IS audited — see schedule.service.ts.
+ * Generates dated slots for bookable doctors through the inclusive booking horizon.
+ * Skip dates already containing slots; unique keys and `skipDuplicates` make concurrent runs idempotent.
+ * Convert clinic-local windows with `Clinic.timezone`; skip and log nonexistent DST times.
+ * Slots are derived data; template changes are audited separately.
  */
 export interface MaterializeStats {
   /** Doctors considered — bookable, with or without templates. */

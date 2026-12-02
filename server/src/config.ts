@@ -10,18 +10,8 @@ const optionalSecret = z.preprocess(blankAsUndefined, z.string().min(1).optional
 const DURATION_MESSAGE = "must look like 30s, 15m, 2h or 7d";
 
 /**
- * Counts are `.int().positive()` and never a bare `z.coerce.number()`.
- *
- * `PORT` gets away with coercion only because `.positive()` rejects the `0` an
- * empty string coerces into (`z.coerce.number()` on `""` is 0, not a parse
- * failure). A limit without that floor can be zeroed by blanking the line in
- * `.env`, and nothing complains at boot: `LOCKOUT_FAILURES=0` reads plausibly as
- * "lock out immediately" and is really "the threshold is never reached", i.e. the
- * lockout is off with no trace. `.positive()` also rejects `0` typed by hand, so
- * there is no value at all that disables a control §6.3 always wants on.
- *
- * `blankAsUndefined` covers the other route to the same hole: a blank line
- * becomes "unset", which falls back to the §6.3 default rather than to nothing.
+ * Requires positive integer limits so blank or zero values cannot silently disable security controls.
+ * Blank settings use the documented default instead of coercing to zero.
  */
 const positiveCount = (defaultValue: number) =>
   z.preprocess(blankAsUndefined, z.coerce.number().int().positive().default(defaultValue));
@@ -210,11 +200,6 @@ if (!parsed.success) {
 
 export const config = parsed.data;
 
-// No caller today. This one is PRE-EXISTING Day 4 rather than something Day 5
-// added, and unlike the two commented-out exports in src/lib/time.ts it is not
-// redundant — a type alias for the parsed config shape is a reasonable thing for
-// a config module to export, and a later phase may well annotate against it.
-// Commented out only because it is currently unreferenced; safe to restore
-// without thinking, and a type export cannot affect runtime either way.
+// Optional public type for the parsed config shape; uncomment if a caller needs it.
 //
 // export type Config = typeof config;

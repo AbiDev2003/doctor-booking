@@ -14,17 +14,8 @@ import type {
 } from "../../schemas/appointments.js";
 
 /**
- * plan.md §27 / §28 — the patient dashboard's read model (Day 30).
- *
- * Read-only by design: cancel and reschedule still go through Day 21/22's
- * services, which re-read and re-judge inside their own transactions. This file
- * only answers "what does this patient own, and which actions are open right
- * now", so the UI does not have to re-derive §8.5's cutoff or §12's
- * clinic-caused waiver (a drift there would promise a refund the server will
- * not make).
- *
- * Every query is scoped by `patientId` from `req.user`; there is no route that
- * accepts another patient's id.
+ * Read-only patient dashboard data, including server-computed action flags.
+ * Scope every query to the authenticated patient's ID; mutations recheck rules in their own transactions.
  */
 
 /** `@db.Time(0)` read back as a 1970-01-01 Date → the `HH:MM` a client renders. */

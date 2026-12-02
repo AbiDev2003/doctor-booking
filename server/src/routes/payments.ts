@@ -32,59 +32,17 @@ import {
 import type { ActorContext } from "../services/doctors/doctor.service.js";
 
 /**
- * plan.md §17 — the online-payment surface (Day 23 order, Day 24 verify).
- *
- *   POST /api/v1/payments/orders   seat hold + Razorpay order (201)
- *   POST /api/v1/payments/verify   checkout triple → converted booking (200)
- *   POST /api/v1/payments/webhook  Razorpay's own report of the same event (200)
- *
- * Day 26 adds the DESK side of §17:
- *
- *   POST /api/v1/payments/offline/collect          record CASH/CARD/UPI at the desk
- *   POST /api/v1/payments/offline/void             write off an unpaid receivable
- *   GET  /api/v1/payments/refunds/desk-hand-backs  pending physical refunds
- *   POST /api/v1/payments/refunds/:id/hand-back    record CASH/UPI hand-back
- *   POST /api/v1/payments/refunds/:id/retry        ADMIN retry of a FAILED gateway refund
- *
- * The first four are STAFF/ADMIN; retry is ADMIN-only. None of them calls a
- * gateway: the staff member is reporting money that physically moved.
- *
- * All three online routes converge on one conversion function; the two edges differ only in
- * HOW THEY PROVE THE PAYMENT — the browser proves it with the checkout
- * signature over the key secret, the webhook proves it with the raw-body
- * signature over the webhook secret (both checks live here, in front of the
- * service, because both are I/O facts about the request). PATIENT-only on the
- * first two, gated by the role middleware and again inside the order service
- * (Day 12's double-enforcement); the webhook is unauthenticated BY NATURE —
- * Razorpay has no session — and is authenticated instead by its signature.
- *
- * The order body is a bare `slotId` (schemas/payments.ts): the actor is
- * `req.user` and the amount is the server's `deriveConsultationFee` answer —
- * the client never sends a price (§3.4). The verify body is the gateway's own
- * triple, passed through untouched and trusted only after recomputation.
+ * Online and desk payment routes.
+ * Patients create orders and verify payments; STAFF/ADMIN record offline payments, and only ADMIN can retry failed refunds.
+ * Verify and webhook requests share one conversion service; signatures are checked before conversion.
+ * The server derives the actor and amount; clients never submit a price.
  */
 export const paymentsRouter = Router();
 
 /**
- * POST /webhook — Razorpay reports `order.paid` here (§17 step 5's other
- * entry point).
- *
- * NO `requireAuth`: the caller is a Razorpay server, and its authentication is
- * `X-Razorpay-Signature` over the RAW body — which is why app.ts mounts
- * `express.raw` on this path before any JSON parser. The secret is
- * `RAZORPAY_WEBHOOK_SECRET` (the dashboard's), never the key secret.
- *
- * Registered BEFORE the router-wide `requireAuth` below: Razorpay has no
- * session, so a bearer-token gate here would reject every real webhook before
- * its signature could be checked.
- *
- * Response policy: a signature-valid request is ACKNOWLEDGED with 200 even
- * when the conversion rejects (expired hold, duplicate, …) — Razorpay retries
- * non-2xx forever, and retrying an expired hold will never convert it; the
- * rejection is logged, Day 25 has already turned captured-but-unbooked money
- * into a queued refund, and the worker kick tries to execute it. A non-AppError
- * (the database being down) still surfaces as a 500 so the retry DOES make
- * sense there.
+ * Handles Razorpay webhooks without session auth; verify the signature against the raw body and webhook secret.
+ * Register before router-wide `requireAuth`.
+ * Acknowledge valid business rejections with 200 to stop futile retries; surface infrastructure failures as 500.
  */
 paymentsRouter.post("/webhook", async (req, res, next) => {
   try {

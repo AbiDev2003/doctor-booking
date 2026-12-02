@@ -1,26 +1,8 @@
 import { AppError } from "./appError.js";
 
 /**
- * Day 20 — the keyset cursor for the §20 audit read (`listAuditEntries`).
- *
- * Split out of `audit.service.ts` for the same reason `bookingGuard.ts`,
- * `slotGuard.ts` and `availability.ts` are: it is pure string/date arithmetic
- * over a value the service already has, so it is unit-testable with no
- * database and no `config` import (`tests/audit.test.ts`). The service keeps
- * the Prisma read; this module only mints and parses the token a client echoes
- * back.
- *
- * The cursor is an opaque `"<createdAt ISO>|<id>"` pair, not an id alone:
- * `createdAt` has millisecond resolution, and a multi-row transaction — a
- * booking writes both an `AppointmentHistory` row and an `AuditLog` row; a
- * §12 cascade writes one audit row per cancelled appointment — can land two
- * rows in the same millisecond. An id-only seek would then skip or repeat a
- * row, which for an append-only audit trail is the difference between "you
- * saw every row" and "you did not".
- *
- * Ids are Prisma-generated `uuid(7)`, so `id` ordering is chronological within
- * one millisecond; the service's `orderBy: [createdAt desc, id desc]` relies on
- * that, and this module does not need to know it — it just carries the pair.
+ * Encodes and parses the audit-log keyset cursor; database reads stay in the service.
+ * The cursor includes both `createdAt` and `id` so rows written in the same millisecond aren't skipped or repeated.
  */
 
 /** The keyset position: the `(createdAt, id)` of the last row a page returned. */

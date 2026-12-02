@@ -1,32 +1,14 @@
 /**
- * Single place that talks to the API, so every page unwraps responses the same
- * way and the session plumbing lives in exactly one file.
- *
- * Session model (§6.3): the ACCESS token is a 15-minute JWT held in memory
- * here — never localStorage, because an XSS should not be able to read a
- * long-lived credential and memory dies with the tab — while the REFRESH token
- * is an opaque string in an httpOnly cookie the browser attaches on its own.
- * Every request therefore sends `credentials: "include"`, and an expired
- * access token is recovered by calling `/auth/refresh` ONCE and replaying the
- * request: the single case where a 401 is routine rather than an error.
- *
- * Success responses are the resource itself (`{ message }`,
- * `{ accessToken, ... }`, `{ user }`); failures are the error envelope
- * `{ error: { code, message, requestId, details? } }`
- * (server/src/middleware/errorHandler.ts).
+ * Central API client for response handling and session requests.
+ * The access JWT stays in memory; the refresh token stays in an httpOnly cookie. Requests include credentials and retry once after a refreshable 401.
+ * Success bodies contain resources; failures use the server error envelope.
  */
 
 const BASE_URL = import.meta.env.VITE_API_URL ?? "http://localhost:3000/api/v1";
 
 /**
- * The access token for the current session, or null when signed out.
- *
- * Module state rather than React state on purpose: `request` needs it from
- * inside a plain function, and a context/provider around it would make every
- * page re-render on a value that changes at most twice per session (sign-in,
- * sign-out). Pages that need to REACT to the session read it through
- * `apiMe` / `apiRestoreSession`, which is the network truth anyway — a
- * stale local flag would disagree with a server that just revoked everything.
+ * In-memory access token for the current session.
+ * Keep it outside React state to avoid unnecessary renders; use `apiMe` or `apiRestoreSession` for authoritative session state.
  */
 let accessToken: string | null = null;
 
@@ -72,31 +54,14 @@ export class ApiError extends Error {
   }
 }
 
-/**
- * True for the 401s that mean "the access token is missing or expired", i.e.
- * the ones a refresh can fix.
- *
- * Deliberately NOT every 401: `INVALID_CREDENTIALS` (wrong password) and
- * `INVALID_REFRESH_TOKEN` (the refresh cookie is dead too) are terminal answers
- * that must reach the caller untouched — retrying them would sign a user out of
- * a failed login attempt and turn "wrong password" into a confusing network
- * retry. The server has two spellings for "no valid access token" depending on
- * whether a header arrived at all (`AUTH_REQUIRED` when absent,
- * `INVALID_ACCESS_TOKEN` when present but expired); both are recoverable here.
- */
+/** Only missing or expired access-token errors are refreshable; other 401s must reach the caller. */
 function isRefreshable(code: string): boolean {
   return code === "INVALID_ACCESS_TOKEN" || code === "AUTH_REQUIRED";
 }
 
 /**
- * Rotates the refresh cookie into a fresh access token. Raw `fetch`, never
- * `request`: going through `request` would recurse on the same 401 that
- * spawned it.
- *
- * Concurrent callers share ONE rotation (the refresh token is single-use — two
- * parallel refreshes would have the second consuming a token the first already
- * burned, and the loser would fail a request that should have succeeded).
- * Failures clear the local token so the next call knows it is signed out.
+ * Refreshes the access token without `request`, avoiding recursion on the original 401.
+ * Concurrent callers share one rotation because refresh tokens are single-use; failures clear the local token.
  */
 async function refreshSession(): Promise<boolean> {
   if (refreshInFlight) return refreshInFlight;
@@ -171,11 +136,7 @@ async function request<T>(path: string, init?: RequestInit, allowRefresh = true)
   if (!response.ok) {
     const code = body?.error?.code ?? "UNKNOWN_ERROR";
 
-    // The one-shot refresh: recover the expired token and replay the original
-    // request exactly once. `allowRefresh` is false on the replay, so a request
-    // that STILL fails with a refreshable 401 (e.g. the refresh succeeded but
-    // the account was suspended between the two calls) surfaces instead of
-    // looping.
+    // Refresh eligible 401s once and replay once; return a second failure instead of looping.
     if (response.status === 401 && allowRefresh && isRefreshable(code)) {
       if (await refreshSession()) {
         return request<T>(path, init, false);
@@ -219,12 +180,7 @@ export function apiLogin(input: { email: string; password: string }): Promise<Lo
   });
 }
 
-/**
- * Signs out: the server revokes the presented refresh token and clears the
- * cookie; the local access token goes regardless of how the request ended,
- * because "the client thinks it is signed in" is not something a failed logout
- * should be able to preserve.
- */
+/** Revokes the server session and always clears the local access token. */
 export async function apiLogout(): Promise<void> {
   try {
     await request("/auth/logout", { method: "POST" });
@@ -233,11 +189,7 @@ export async function apiLogout(): Promise<void> {
   }
 }
 
-/**
- * Boots a session from the refresh cookie (page load / deep link to an
- * authenticated page). Returns null when there is nothing to resume — a normal
- * state, not an error, so callers do not need to catch it.
- */
+/** Resumes the session from the refresh cookie; returns null when no session can be restored. */
 export async function apiRestoreSession(): Promise<LoginResponse | null> {
   try {
     const session = await request<LoginResponse>("/auth/refresh", { method: "POST" });
@@ -330,11 +282,7 @@ export function apiChangePhone(input: { phone: string; password: string }): Prom
   return request("/auth/change-phone", { method: "POST", body: JSON.stringify(input) });
 }
 
-/**
- * Deletes the account (server-side: release holds → void orders → guards →
- * deactivate + anonymise, one transaction). The local token goes with it —
- * every session was revoked inside that transaction.
- */
+/** Deletes and anonymizes the account server-side, then clears the local token. */
 export async function apiDeleteAccount(input: { password: string }): Promise<{ message: string }> {
   const result = await request<{ message: string }>("/auth/delete-account", {
     method: "POST",
@@ -348,13 +296,7 @@ export async function apiDeleteAccount(input: { password: string }): Promise<{ m
 /* Day 13 — public doctor surface (§26)                                */
 /* ------------------------------------------------------------------ */
 
-/**
- * What an anonymous visitor may know about a doctor — the client twin of the
- * server's allow-list DTO (`services/public.service.ts`). The fields absent
- * here (`licenseNumber`, `email`, `verificationStatus`, …) are absent on
- * purpose: the API never sends them to an unauthenticated caller, so a page
- * has nothing to render even if it tried.
- */
+/** Public doctor fields only; the API never sends private identity or verification data to anonymous visitors. */
 export interface PublicDoctor {
   id: string;
   fullName: string;

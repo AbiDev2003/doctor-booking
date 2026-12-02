@@ -12,14 +12,9 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 
 /**
- * Pending invitations shared by the admin Doctors page, the staff Doctors page
- * and the admin Staff page.
- *
- * An invitation is not an account: the row lives in `PendingInvitation` until
- * the recipient claims it. Resending replaces the token and restarts the
- * one-hour clock, so the older email stops working immediately; revoking closes
- * the row for good. Both are audited server-side — this card only wires the
- * buttons and refreshes the parent's queries.
+ * Shared pending-invitation controls for admin and staff pages.
+ * Invitations remain pending until claimed. Resending rotates the token and resets its one-hour expiry; revoking closes it.
+ * The server audits both actions; this card refreshes the parent queries.
  */
 export function PendingInvitationsCard({
   title = "Pending invitations",

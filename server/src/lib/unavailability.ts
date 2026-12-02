@@ -2,29 +2,9 @@ import { $Enums } from "../generated/prisma/client.js";
 import { AppError } from "./appError.js";
 
 /**
- * plan.md §12 — the pure half of the DoctorUnavailability cascade, Day 18.
- *
- * Same split as `lib/availability.ts`, `lib/doctorState.ts` and
- * `lib/slotGuard.ts`: the I/O (finding overlapping rows, writing markers,
- * queuing notifications) lives in `appointmentCascade.service.ts`, while the
- * two JUDGMENTS the cascade turns on live here so they can be unit-tested
- * without a database and reused by every later day that asks the same question.
- *
- * The judgments:
- *
- * 1. **Who is "affected" (§12) and who is never touched ([T]).** Only a
- *    CONFIRMED appointment is in the cascade. ARRIVED means the patient is
- *    already in the building, and COMPLETED/NO_SHOW are history —
- *    "attendance is never overwritten" is exactly this filter. The same
- *    predicate guards BOTH the mark-time selection and the §12 auto-cancel job,
- *    because "still CONFIRMED" is the property that must hold at the instant of
- *    cancellation, not merely at the instant the disruption was created.
- *
- * 2. **Is this booking clinic-caused (§12/§17)?** Derived from the FK marker
- *    being non-null, per the schema's deliberate "no isClinicCaused boolean"
- *    rule (schema.prisma:598). One function, exported so the cancel/refund
- *    classification (Days 21/22) shares this exact definition rather than
- *    re-deriving it.
+ * Pure rules for doctor-unavailability cascades; the service handles database updates and notifications.
+ * Only CONFIRMED appointments are affected, and they must still be confirmed when cancellation runs.
+ * Clinic-caused status comes from the unavailability foreign key so cancellation and refund logic share one definition.
  */
 
 /**

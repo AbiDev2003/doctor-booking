@@ -19,17 +19,8 @@ import type {
 } from "../../schemas/staff.js";
 
 /**
- * plan.md §16/§29 — the front desk's read model (Day 32).
- *
- * The desk sees the WHOLE clinic day, not one doctor's queue: today's slots for
- * every doctor, each with the bookings waiting in it, plus the server-computed
- * action flags the attendance buttons depend on. The day boundary is the
- * clinic's own timezone (§3.2), so a UTC server never splits a clinic session.
- *
- * The visit-history half is §16's returning-patient lookup. Phone is the
- * identity key (normalized exactly as registration normalizes it), name is a
- * display hint, and "returning" means at least one COMPLETED appointment — a
- * cancelled or no-show booking is not a visit.
+ * Front-desk read model for the clinic-local day, including slots and server-computed action flags.
+ * Visit history uses normalized phone as identity; a returning patient has at least one COMPLETED appointment.
  */
 
 const QUEUE_STATUSES = [

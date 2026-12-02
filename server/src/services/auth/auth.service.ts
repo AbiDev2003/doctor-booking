@@ -426,25 +426,9 @@ export interface RevokeUserSessionsResult {
 }
 
 /**
- * §6.3/§18 — an ADMIN forces every live session for one account to end.
- *
- * This is deliberately NOT deactivation: the account keeps its role, can sign
- * in again immediately, and nothing about its status changes. The action is
- * the one-statement refresh-token revocation plus §20's audit row and the
- * §18 security notice, all committed together.
- *
- * Two honest limits, both properties of the locked MVP session model:
- *
- * - Already-issued access tokens remain valid until their 15-minute TTL. The
- *   per-request guard re-reads account STATE (suspension/archive/deactivation),
- *   not an arbitrary session epoch, so this action cannot reach an access token
- *   already in a client's memory. The plan accepts that cost; "revoke every
- *   session" is defined as the refresh-token statement (§6.3).
- * - There is no session listing, so "all" is the only available scope (§42).
- *
- * An idempotent second call is a successful no-op: it reports `revokedCount: 0`
- * and queues no second notice. A notice is sent only when a live session was
- * actually revoked, so the email never claims a sign-out that did not happen.
+ * Revokes all refresh tokens for an account and records the audit event and notice in one transaction.
+ * Already-issued access tokens remain valid until their 15-minute expiry.
+ * Repeated calls are no-ops; send a notice only when a live session was revoked.
  */
 export async function revokeUserSessions(
   input: RevokeUserSessionsInput,
@@ -496,31 +480,9 @@ export async function revokeUserSessions(
 }
 
 /**
- * §5.1 staff offboarding, step 1: deactivation refuses login and revokes every
- * active session **in one transaction**.
- *
- * Atomicity is the requirement, not tidiness. Across two writes there is a window
- * where the account is marked deactivated but a refresh token still mints a fresh
- * access token — the user is logged out and logged back in at the same moment, and
- * a status change that claims to be immediate is not. So the flag and the
- * revocation commit together or not at all.
- *
- * The per-request status re-check in `middleware/auth.ts` is the other half: it
- * rejects the access token the client is *already* holding, which no amount of
- * revoking refresh tokens can reach. Revocation stops renewal; the re-check stops
- * the live session. §5.1 requires both, for exactly that reason.
- *
- * Idempotent, and deliberately so. §5.1 deactivation is terminal — there is no
- * reactivate — so a repeated call is a caller bug rather than a state to guard,
- * and making it succeed keeps an offboarding script from failing halfway through a
- * list of staff. `revokeAllSessions` is a no-op on the second pass.
- *
- * NOT here, and this is the honest limit of Day 9: the mandatory audit row with
- * reason, actor and name snapshot (§5.1 step 3), and the admin-only route that
- * calls this. There is no audit-writing service in the codebase yet and no caller
- * with an actor to attribute, so writing one here would mean inventing both. Day
- * 12's suspend/archive and the admin deactivation endpoint own them, and this
- * function is the transaction they wrap.
+ * Deactivates a user and revokes refresh sessions atomically.
+ * Auth middleware also rejects existing access tokens by checking account status on each request.
+ * The operation is idempotent; an admin route must supply actor, reason, and audit details.
  */
 export async function deactivateUser(userId: string): Promise<void> {
   await prisma.$transaction(async (tx) => {
@@ -596,23 +558,9 @@ export type ForgotPasswordResult =
 const MAX_OTP_DRAW_ATTEMPTS = 5;
 
 /**
- * Creates the `AuthToken` row for a reset, drawing a fresh raw value until the
- * insert lands — the loop exists for OTPs only, and for one structural reason:
- * `AuthToken.tokenHash` is a GLOBAL unique (schema.prisma), verification is
- * `findUnique(hash(submittedToken))` with no userId to narrow it (the portal
- * receives only the code), and a 6-digit space collides by birthday arithmetic:
- * with a handful of live tokens, two of them drawing the same code is a matter
- * of time, not improbability. The second send must therefore receive a
- * different code — regenerate, rather than weaken the unique index or invent a
- * lookup key the endpoint contract does not carry. A LINK token's 32-byte
- * space makes the same event impossible in practice, so a P2002 there means
- * something other than chance and is rethrown instead of retried.
- *
- * Called OUTSIDE any surrounding transaction deliberately: Postgres aborts a
- * transaction on the first statement error, so a caught P2002 would leave a
- * dead transaction with nothing to retry into (a savepoint would fix that and
- * buy nothing — see forgotPassword for why the two writes are ordered rather
- * than atomic).
+ * Creates a reset token, retrying unique collisions only for six-digit OTPs.
+ * OTP hashes share a global unique index; a collision is possible, while link-token collisions should surface.
+ * Run outside a transaction so a unique violation does not leave an aborted transaction to retry.
  */
 async function issueResetToken(
   client: DbClient,
@@ -650,30 +598,10 @@ async function issueResetToken(
 }
 
 /**
- * §6.2 request: issue a reset link or OTP — and reveal nothing.
- *
- * The generic response is produced by the ROUTE (one body for both branches);
- * what this function returns is what the route may safely log. The ordering
- * below is the security argument in full:
- *
- * 1. **Cap first, record always.** `assertOtpSendAllowed` runs before any
- *    write, so a locked address cannot extend its own budget by re-requesting
- *    (same ordering as `verifyEmail`). The accepted request is then recorded
- *    whether or not the address exists — recording only real sends would turn
- *    the 429 itself into an existence oracle: registered addresses would start
- *    refusing after three requests while unregistered ones never would.
- * 2. **Unknown == deactivated == silent skip.** A seeded/provisioned account
- *    (`passwordHash: null`) is a normal target here — this is the §5.1 claim
- *    flow (plan.md:355) — but a deactivated one gets the same silence as a
- *    typo, because sending a recovery door to a closed account tells whoever
- *    holds the inbox something the endpoint must never confirm.
- * 3. **Resend invalidates.** Outstanding tokens for this purpose are consumed
- *    before the replacement is issued, so at most one live token exists per
- *    account (§6.2). The two writes are ordered rather than transactional
- *    because `issueResetToken` retries on a unique collision, and a retry
- *    cannot run inside a Postgres transaction the collision just aborted; the
- *    failure mode of the gap — consume lands, issue fails — is "no token
- *    exists", which the user resolves by requesting again.
+ * Requests a reset link or OTP without revealing whether the account exists.
+ * Apply the send limit and record every request to prevent enumeration through response or rate-limit differences.
+ * Unknown and deactivated accounts receive no email; resending consumes prior tokens before issuing a replacement.
+ * Keep the writes ordered because OTP collision retries cannot run inside an aborted transaction.
  */
 export async function forgotPassword(input: ForgotPasswordInput): Promise<ForgotPasswordResult> {
   const email = identityKey(input.email);
@@ -726,24 +654,9 @@ export interface ResetPasswordInput {
 }
 
 /**
- * §6.2 completion: consume the token, set the new password, log every session
- * out, audit the reset — one transaction, so none of the four can happen
- * without the others.
- *
- * Mirrors `verifyEmail`'s verification shape on purpose: per-token budget
- * asserted before the lookup, one `INVALID_OR_EXPIRED_TOKEN` for every way a
- * token can be wrong (distinguishing "no such token" from "already used" tells
- * an attacker which of their guesses was real), every interaction recorded.
- *
- * The method in the audit row is inferred from the submitted token's SHAPE
- * (§6.2 audits "method used"): the portal carries only the token, so neither
- * the row nor the request can say which way it arrived — but `/^\d{6}$/` is
- * exactly the choice the user made, and a 64-hex link token can never match it.
- *
- * A `passwordHash: null` account (seeded admin/staff/doctor) is a first-class
- * target: this is the §5.1 claim path, audited like any other reset — the
- * owner claims bootstrap through this same flow rather than a temporary
- * password (plan.md:355).
+ * Resets the password, consumes the token, revokes sessions, and writes the audit in one transaction.
+ * Return the same invalid-token error for all token failures and infer the method from the token format.
+ * Provisioned accounts may use this flow to claim access without a temporary password.
  */
 export interface ResetPasswordResult {
   readonly notificationId: string | null;
@@ -886,44 +799,16 @@ export interface ClaimAccountInput {
 }
 
 /**
- * §5.1's claim — the moment an invited DOCTOR/STAFF/ADMIN sets their first
- * password. This is the whole reason `User.passwordHash` is nullable: the
- * account exists (`null` hash = provisioned, not claimed) and this is the one
- * path that turns it into a real credential. §5.1 forbids handing anyone a
- * temporary password, so the invitation token IS the credential proof.
- *
- * Deliberately the same shape as `resetPassword` above — same caps, same
- * generic single-use rejection, same conditional claim as the concurrency
- * lock — because it is literally the same mechanic with a different
- * `purpose`. Differences, each with a reason:
- *
- * - **TTL is `ACCOUNT_CLAIM_TTL` (24h), not `PASSWORD_RESET_TTL` (15m):**
- *   a reset is an emergency, an invitation is not (config.ts).
- * - **`emailVerifiedAt` is set on claim (Day 12 decision D4):** the link was
- *   delivered to this address, so opening it is proof of the address — §6.3
- *   does not REQUIRE verification for provisioned roles, so this gates
- *   nothing; it simply stops the flag from being a lie.
- * - **Sessions are NOT revoked:** with a null `passwordHash` this account
- *   could never log in (login compares against a null hash and fails), so
- *   there is no session to revoke. A second claim racing the first is settled
- *   by the conditional token claim, not by revocation.
- * - **`DoctorHistory` is written at claim time, not invite time:** the new
- *   invitation flow creates no `DoctorProfile` until this point, so the
- *   `INVITED` row lands here together with the profile it describes. The
- *   `AuditLog` row below records the auth event itself.
- *
- * The DoctorProfile's `verificationStatus` deliberately does not move here:
- * `INVITED` means "has not submitted profile details yet" (§5), and a
- * password says nothing about credentials. Status moves on the §5.2
- * credential edit.
+ * Sets the first password for an invited account using its single-use claim token.
+ * Claim tokens have a longer expiry than reset tokens and verify the delivered email address.
+ * Unclaimed accounts cannot have active sessions; claim writes doctor history but does not change credential verification status.
  */
 export async function claimAccount(input: ClaimAccountInput): Promise<{ userId: string }> {
   const submittedToken = input.token.trim();
   const tokenHash = hashToken(submittedToken);
   const ipKey = input.ip ?? UNKNOWN_IP_KEY;
 
-  // The same per-token and per-IP budgets as every other token verification
-  // (§6.3): five looks total, twenty a minute from one host. The claim token is a 32-byte link — guessing it is hopeless — but the caps cost nothing and one code path cannot drift from the others.
+  // Apply the shared per-token and per-IP limits used by other verification flows.
   await assertOtpVerifyAllowed(tokenHash, ipKey);
 
   const attempt = {

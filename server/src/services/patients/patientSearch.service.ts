@@ -2,16 +2,9 @@ import { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 
 /**
- * Shared patient search for the admin directory and the desk slot view.
- *
- * Two modes, matching the approved UX:
- * - digits (at least 2) search the phone number; short prefixes match anywhere
- *   after the country code, full numbers match exactly;
- * - anything else is a fuzzy NAME search backed by pg_trgm, so "abonash"
- *   finds Abinash/Avinash/Abhinash as well as exact substrings.
- *
- * The trigram query is raw because Prisma has no similarity operator. It is
- * still parameterised through `Prisma.sql`, never string-concatenated.
+ * Shared admin and desk patient search.
+ * Digit queries search phone numbers; other queries use pg_trgm name matching.
+ * The raw similarity query is parameterized with `Prisma.sql`.
  */
 export function normalizeNameSearch(value: string): string {
   return value

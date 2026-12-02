@@ -3,26 +3,8 @@ import { prisma } from "../lib/prisma.js";
 import { AppError } from "../lib/appError.js";
 
 /**
- * plan.md §26 — the public doctor surface, Day 13.
- *
- * Three rules shape everything here:
- *
- * - **Bookable is the §5 filter, applied as a WHERE.** The public list shows
- *   exactly the doctors `isBookable` would vouch for (VERIFIED and not
- *   suspended) — written as a query against the two columns, with the pure
- *   rule kept in `lib/doctorState.ts` as the single definition. Listing and
- *   booking can never disagree because there is only one rule, applied at both
- *   ends.
- * - **The DTO is an allow-list, not the admin DTO thinned.** `toDoctorDto` in
- *   doctor.service.ts is for the roster; a future field added to it must not
- *   silently become public. This mapper names every field it emits, so a new
- *   column needs an explicit decision to appear here. `licenseNumber` and
- *   `email` are deliberately absent: they are PII an unauthenticated caller
- *   has no business with (§26 lists what a profile shows; credentials are not
- *   on it).
- * - **The fee is resolved once, on the server.** `consultationFee ??`
- *   `clinic.defaultConsultationFee` is §3.2's fallback, applied here so the
- *   card a patient sees matches the price the desk charges.
+ * Public doctor listing uses the shared bookability rule, an explicit allow-list DTO, and server-resolved fees.
+ * Never expose private fields such as email or license details to anonymous callers.
  */
 
 interface PublicDoctorRow {

@@ -45,21 +45,8 @@ import {
 import type { ActorContext } from "../services/doctors/doctor.service.js";
 
 /**
- * plan.md §29/§31 — the admin dashboard's read surface, Day 33.
- *
- *   GET /api/v1/admin/overview       today's counts, money and failure queues
- *   GET /api/v1/admin/patients       patient roster + search
- *   GET /api/v1/admin/appointments   appointments with date/status/doctor filters
- *   GET /api/v1/admin/payments       every payment with its refunds
- *   GET /api/v1/admin/refunds        gateway refunds awaiting retry/review
- *   GET /api/v1/admin/notifications  delivery feed, failures visible
- *
- * ADMIN-only. The dashboard's other mutations live where they always did
- * (`/doctors`, `/slots`, `/appointments`, `/payments`, `/clinics`), each with
- * its own role gate and service-level re-enforcement. Doctor-proposed credential
- * changes are reviewed here because the queue is an admin-only decision. Keeping
- * the whole surface under `/admin` makes the one mount STAFF must never reach
- * visible as a single boundary.
+ * ADMIN-only dashboard reads for clinic metrics, patients, appointments, payments, refunds, and notifications.
+ * Domain mutations stay in their respective routers; credential-change requests are reviewed here.
  */
 export const adminRouter = Router();
 

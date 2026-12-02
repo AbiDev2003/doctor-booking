@@ -37,37 +37,9 @@ import { kickRefundWorker } from "../services/payments/refund.service.js";
 import type { ActorContext } from "../services/doctors/doctor.service.js";
 
 /**
- * plan.md §8.1 / §13 / §13.1 / §15 — the booking and status-transition surface
- * (booking Day 19; transitions Day 21).
- *
- *   POST /api/v1/appointments           create one CONFIRMED booking (201)
- *   GET  /api/v1/appointments/history   clinic-wide History   (ADMIN, STAFF)
- *   POST /api/v1/appointments/:id/arrive    CONFIRMED → ARRIVED  (ADMIN, STAFF)
- *   POST /api/v1/appointments/:id/complete  ARRIVED  → COMPLETED (ADMIN, STAFF)
- *   POST /api/v1/appointments/:id/no-show   CONFIRMED → NO_SHOW  (ADMIN, STAFF)
- *   POST /api/v1/appointments/:id/reject    CONFIRMED → REJECTED (ADMIN, STAFF, reason)
- *   POST /api/v1/appointments/:id/cancel    … → CANCELLED        (PATIENT own / ADMIN / STAFF)
- *   POST /api/v1/appointments/:id/reschedule  same row → new slot (PATIENT own+same doctor / ADMIN / STAFF)
- *
- * **Booking is PATIENT only.** Pay-at-clinic self-booking is Day 19's scope; the
- * desk actor (STAFF/ADMIN booking on a patient's behalf) is Day 32's walk-in
- * flow. The service re-enforces the role too, so a route wired in the wrong
- * order cannot open it up (Day 12's double-enforcement).
- *
- * **Transitions follow §13's matrix.** The attendance verbs are ADMIN/STAFF
- * (Doctors may view the queue but never change attendance, §13.1); cancel is
- * open to a patient for their own booking plus ADMIN/STAFF. **Reschedule is not
- * a transition** — it moves the same row to a new slot (§14), so it has its own
- * route and its own service; a patient stays within the same doctor, staff may
- * cross, and the fee delta is settled inside the service (§14/§17).
- * The matrix itself — including "no `COMPLETED` straight from `CONFIRMED`" and
- * terminal states — is enforced in the pure `lib/transitionGuard.ts` inside each
- * service transaction, not here: the route's job is the coarse role gate and the
- * mandatory reason.
- *
- * The booking body carries only a `slotId` (`schemas/appointments.ts`): the
- * patient is `req.user`, and the doctor, fee and status are all derived
- * server-side inside the transaction.
+ * Authenticated appointment routes for booking, attendance, cancellation, and rescheduling.
+ * Patients book and manage only their own appointments; STAFF/ADMIN manage attendance and may reschedule across doctors.
+ * Services enforce the transition matrix and derive the actor, doctor, fee, and status server-side.
  */
 export const appointmentsRouter = Router();
 

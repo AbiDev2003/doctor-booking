@@ -22,63 +22,11 @@ import type { PaymentOrderDto } from "../../schemas/payments.js";
 import type { ActorContext } from "../doctors/doctor.service.js";
 
 /**
- * plan.md §17 / §8.6 — seat hold + Razorpay order, Day 24.
- *
- * Day 23 created the payment row and the gateway order; Day 24 adds what the
- * plan's step 1 actually says: the `SeatHold` and the `PENDING` payment are
- * created **in one transaction**, after §15's guards, BEFORE any money can be
- * asked for. The sequence and why each piece sits where it does:
- *
- *   1. Role re-enforcement (the route already gated PATIENT — double-
- *      enforcement, so a miswired route cannot open this up).
- *   2. Gateway keys checked BEFORE any row: an unconfigured server must not
- *      leave a trail of holds and payment rows it can never pair with an
- *      order.
- *   3. THE HOLD TRANSACTION, and every guard lives inside it, in the order
- *      Day 19's booking transaction proved them:
- *        a. `SELECT … FOR UPDATE` on the patient row — §15's serialization of
- *           one patient's concurrent attempts (also reads email_verified_at,
- *           the §6.3 wall, now under the lock exactly as booking reads it).
- *        b. Slot + doctor load with the §26 generic 404s; §5 bookability
- *           re-applied in-transaction.
- *        c. The non-capacity guards (disabled/started/horizon/unavailability,
- *           §8.5/§10/§11/§12) — the SHARED bookingGuard, not a payment
- *           dialect of it.
- *        d. The same-slot rule (§15): refused HERE, up front, so it is a
- *           clear answer before money rather than a refund after it.
- *        e. Release this patient's OWN unreleased holds first — a live one as
- *           `ABANDONED` (starting a new checkout IS abandoning the old one;
- *           refusing would lock the patient out until expiry for no reason),
- *           an already-expired one as `EXPIRED` (handing back the counter the
- *           sweep would otherwise reclaim later). Each release is guarded and
- *           paired with its `heldCount - 1`, so a concurrent sweep cannot
- *           double-decrement.
- *        f. The §15 cap, counted AFTER the release so the abandoned hold no
- *           longer burns a seat: bookings + live holds ≤
- *           maxActiveBookingsPerPatient.
- *        g. THE CAPACITY CLAIM — `held_count + 1 WHERE booked + held <
- *           max_patients`, raw because Prisma cannot express column-vs-column.
- *           Zero rows is `SLOT_FULL`. The seat is now reserved.
- *        h. The price (shared `deriveConsultationFee`, `ZERO_CONSULTATION_FEE`
- *           guard) and the two rows: `SeatHold` with
- *           `expiresAt = min(now + holdDurationMinutes, slot.startAt)` (§8.6,
- *           via the clinic's own setting) and the `PENDING` `Payment` with no
- *           `appointmentId` and no `orderId` — the order id is the idempotency
- *           key and arrives from the gateway, not from us (§17).
- *   4. THE GATEWAY CALL, OUTSIDE any transaction — an HTTP round trip to a
- *      third party must never hold a database transaction open. Failure takes
- *      §17's `FAILED` path (guarded) AND releases the hold as
- *      `PAYMENT_FAILED` with its `heldCount - 1`: a gateway refusal must not
- *      park a reserved seat for ten minutes.
- *   5. Link `payment.orderId` + `hold.paymentOrderId` + audit in ONE
- *      transaction behind conditional updates — the hold's `paymentOrderId`
- *      is the conversion's lookup key (no FK: a Razorpay order is not a row
- *      here, schema.prisma:668). Either both ids are recorded and attributed,
- *      or nothing changed (409 rather than a silent half-link).
- *
- * Verification, the conversion transaction and the appointment are
- * paymentConvert.service.ts's; refunds of anything that goes wrong after
- * money moves are Day 25's.
+ * Creates a seat hold and payment row, then requests a Razorpay order.
+ * Validate role and gateway configuration first. In one transaction, recheck booking rules, release prior holds, enforce the patient cap, and reserve capacity.
+ * Set hold expiry to the earlier of the configured duration or slot start. Call the gateway outside the transaction.
+ * On gateway failure, mark the payment failed and release the hold; on success, link both order IDs and write the audit atomically.
+ * Payment conversion and refunds are handled by their respective services.
  */
 
 export interface CreatePaymentOrderInput {

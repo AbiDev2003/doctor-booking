@@ -1,35 +1,9 @@
 import type { Weekday } from "../generated/prisma/client.js";
 
 /**
- * plan.md §11, §3.2 — the pure half of slot materialisation, Day 15.
- *
- * Everything in this module is calendar arithmetic over clinic-local DATE and
- * TIME strings. It never imports config or prisma at runtime and never calls
- * time.ts's zone conversion, which is what makes it unit-testable with no
- * environment (the Day 9 precedent: split the judgment from the I/O so the
- * judgment gets real tests; the DB-backed versions land with Day 36). The
- * `Weekday` import is `import type` — erased at compile, so the enum values
- * cannot drift from the schema while the module stays dependency-free.
- * (slotGeneration.service.ts owns the I/O around it: reading the Clinic row,
- * loading windows and existing slots, converting wall clocks to instants
- * through `localDateTimeToUtc`, and writing rows.)
- *
- * Three rules from the locked Day 15 decisions live here as code:
- *
- * - **The horizon is inclusive of today** — `[today, today + bookingHorizonDays]`,
- *   matching the seed's `daysOut > horizonDays` skip: a slot dated today is
- *   materialised even when its start time has already passed (decision 8).
- *   Whether a past-today slot is *bookable* is Day 17's read-model filter, not
- *   the generator's concern.
- * - **Idempotency is a whole-date skip (decision 1, Option A)** — a date that
- *   already has ANY slot for this doctor is skipped entirely, not merged
- *   window-by-window. The cost is the documented one: adding a window to a
- *   doctor whose horizon is already stocked only lands on dates as they roll
- *   into the horizon. Already-generated dates are corrected through Day 16's
- *   slot-edit path, per §11.
- * - **Weekday of a date is calendar arithmetic, not zone arithmetic** —
- *   `Date.UTC` over the date's own parts. A clinic-local calendar date's
- *   weekday does not depend on any instant, so no zone is needed to ask it.
+ * Pure slot-generation calendar logic using clinic-local dates and times; the service handles database I/O and timezone conversion.
+ * The horizon includes today, and any date already containing a slot for the doctor is skipped.
+ * Weekdays are calculated from date parts and do not depend on a timezone.
  */
 
 /** One weekly template row: a window on a weekday (§8.1). Times are `HH:MM`. */

@@ -1,34 +1,9 @@
 import { AppError } from "./appError.js";
 
 /**
- * The single local-time conversion module (plan.md §3.2, code-plan.md Day 5).
- *
- * Three jobs, and nothing else in the codebase is allowed to do any of them:
- *   1. build the `startAt` / `endAt` UTC instants from a clinic-local wall clock
- *   2. format a UTC instant into clinic-local time for display
- *   3. normalise a phone number to E.164
- *
- * Why this is one module rather than scattered `Date` arithmetic: `slots` stores
- * the same window twice, as a clinic-local wall clock (`slot_date` + `start_time`
- * — what staff typed) and as UTC instants (`start_at` + `end_at` — what every
- * comparison reads). The instants are written ONCE, here, and never recomputed.
- *
- * Two deliberate design choices, both of which look like needless strictness:
- *
- * `timeZone` is a REQUIRED argument and has no default. `Clinic.timezone` is
- * the single runtime source for wall-clock conversions since Day 15 (locked
- * decision 4); `APP_TIMEZONE` only bootstraps that row at seed time. Callers
- * read the DB row (via `getClinicSettings`) rather than the env var, and
- * silently defaulting to either one is precisely how a slot gets written in
- * one zone and displayed in another. Making the caller name the zone forces
- * the one decision that has to be made explicitly, and it keeps this function
- * testable without an environment.
- *
- * The DST rules below are unreachable for `Asia/Kolkata`, which has had no DST
- * since 1945. They are implemented anyway because the timezone is configuration:
- * a clinic that moves, or a staging box pointed at `America/New_York`, would
- * otherwise get the silent one-hour shift §3.2 calls out as surfacing weeks
- * later as "the appointment was at the wrong time".
+ * Central clinic-time conversion and phone-normalization utilities.
+ * Store clinic wall-clock values alongside UTC instants; perform conversions here and never recompute stored instants.
+ * Callers must pass the clinic's configured timezone, and conversions handle DST for configurable clinic locations.
  */
 
 const MILLISECONDS_PER_DAY = 86_400_000;
@@ -91,11 +66,7 @@ function getFormatter(timeZone: string): Intl.DateTimeFormat {
   return formatter;
 }
 
-// Dead — no caller. Commented out rather than deleted (Day 5 review). It is a
-// wrapper around the internal getFormatter, which ALREADY throws
-// INVALID_TIMEZONE on a bad zone, so this export adds nothing the module does
-// not already do on every call. Uncomment only if a caller needs to validate a
-// zone without converting anything.
+// Unused: getFormatter already validates the timezone during conversion.
 //
 // /** Throws unless `timeZone` is an IANA zone this runtime understands. */
 // export function assertValidTimeZone(timeZone: string): void {
@@ -211,18 +182,8 @@ function collectCandidateOffsets(wallClockAsUtc: number, timeZone: string): numb
 }
 
 /**
- * Converts a clinic-local wall clock to the UTC instant it denotes.
- *
- * Rejects a wall clock that does not exist (the spring-forward gap) and, for one
- * that occurs twice (the fall-back hour), returns the FIRST occurrence — the one
- * before the clocks go back, which is the earlier instant and therefore the
- * conservative choice for "when does this slot end".
- *
- * The algorithm is round-trip verification rather than offset arithmetic: for
- * every offset the zone could plausibly be using, subtract it, then format the
- * result back into the zone and check it reproduces the requested wall clock
- * exactly. Zero matches means the wall clock is in a gap; two means it is
- * ambiguous; one means it is ordinary.
+ * Converts clinic-local wall time to UTC, rejecting nonexistent DST times and choosing the earlier instant for ambiguous times.
+ * Candidate offsets are validated by formatting each result back into the clinic timezone.
  */
 export function localDateTimeToUtc(local: LocalDateTime, timeZone: string): Date {
   const { year, month, day, hour, minute, second } = parseLocalDateTime(local, timeZone);
@@ -290,20 +251,8 @@ export function formatInClinicTime(instant: Date, timeZone: string): string {
 }
 
 /**
- * The UTC instants bounding a clinic-local calendar day.
- *
- * "Today" is a property of the clinic's timezone, never of the server's — a
- * host running UTC is 5.5 hours behind `Asia/Kolkata`, so `new Date()` alone
- * would split a clinic day in two. Day 14's doctor queue window and Phase 4's
- * slot materialisation both query by these bounds.
- *
- * The day is computed from the instant's own clinic-local date, then the next
- * clinic-local date is the `Date.UTC(year, month, day + 1)` one-calendar-day
- * shift formatted back into the zone — `Date.UTC` is pure proleptic-calendar
- * arithmetic, so the shift is deterministic even across a DST transition and a
- * year boundary, and `localDateTimeToUtc` answers for whatever zone is asked.
- * The end bound is exclusive, matching every other `gte`/`lt` window in this
- * codebase.
+ * Returns exclusive UTC bounds for the clinic-local day containing the instant.
+ * Calculate the next local calendar day before converting it, so server timezone and DST do not shift the range.
  */
 export function clinicDayRange(
   instant: Date,
@@ -343,26 +292,8 @@ const MIN_E164_DIGITS = 8;
 const MAX_E164_DIGITS = 15;
 
 /**
- * Normalises a phone number to E.164 (`+<country><subscriber>`).
- *
- * The same call is used at patient registration, at the desk for
- * create-or-find-by-phone, and on a phone change (§6.1, §16), so one person can
- * never end up as two rows under two spellings of the same number.
- *
- * Accepted inputs: `+919876543210`, `00919876543210`, `09876543210`,
- * `9876543210`, `+91 98765 43210`, `(98765) 43210`. Separators are stripped
- * rather than rejected, because they are how humans write numbers and this value
- * arrives from a form.
- *
- * Only a leading `+` or `00` marks an international number. A bare `91-98765-43210`
- * is therefore treated as NATIONAL and normalises to `+91919876543210`, not to
- * `+919876543210`. That is deliberate: the input is genuinely ambiguous, and
- * guessing which reading was meant is how one person becomes two rows under two
- * spellings of the same number. Callers that genuinely know the value is already
- * international should pass it through `+`/`00` form.
- *
- * @param raw                  the number as entered
- * @param defaultCallingCode   country code for national-format input
+ * Normalizes phone input to E.164, stripping separators and using the default calling code for national numbers.
+ * Only a leading `+` or `00` marks international input; ambiguous bare country codes are treated as national.
  */
 export function normalizePhoneToE164(
   raw: string,
@@ -417,9 +348,7 @@ export function normalizePhoneToE164(
   return `+${digits}`;
 }
 
-// Dead — no caller, and not required by §3.2. The "exists so it reads
-// explicitly" rationale was me talking myself into keeping it; comparing two
-// Dates needs no helper. Commented out rather than deleted (Day 5 review).
+// Unused: comparing two dates is clear without a helper.
 //
 // /** True when `end` is after `start`. */
 // export function isAfter(end: Date, start: Date): boolean {

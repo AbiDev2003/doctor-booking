@@ -2,40 +2,10 @@ import { $Enums } from "../generated/prisma/client.js";
 import { AppError } from "./appError.js";
 
 /**
- * plan.md §5's doctor state machine — the Day 12 DoD ("the §5 transition
- * matrix is enforced; role limits hold") lives entirely in this file.
- *
- * Pure by design: no database, no request, no Prisma row — just the judgment
- * "may THIS actor perform THIS action on a doctor in THIS state". That is what
- * makes the whole matrix unit-testable on Day 12, when the DB-backed harness
- * does not exist yet (it arrives Day 35), and it is the same posture Day 9's
- * `decideLockout` and Day 10's gates took.
- *
- * Two independent dimensions, exactly as the schema models them:
- *
- * 1. **Role limits** (§5.2): verification decisions — VERIFY, REJECT — and the
- *    two restorations — UNSUSPEND, UNARCHIVE — are ADMIN-only. SUSPEND and
- *    ARCHIVE are STAFF or ADMIN. Profile edits add DOCTOR (self), which the
- *    route layer has already proven is `self` via `requireSelfOrRole` before
- *    this function ever sees the action: a DOCTOR actor here is always the
- *    doctor being edited. PATIENT is never a legal actor for any action.
- *
- * 2. **Status legality** (§5): ARCHIVED is terminal except for UNARCHIVE;
- *    REJECTED is terminal outright (§5: "a new invite is required") — so a
- *    profile edit cannot resurrect a rejected doctor, which is the loophole a
- *    single combined enum could not have closed. Suspension is deliberately
- *    absent from most rules: it is orthogonal (§5), so a suspended doctor may
- *    still be edited or verified, and only SUSPEND/UNSUSPEND touch it.
- *
- * Every refusal is an `AppError` with a specific `code` (403 for a role the
- * caller does not hold, 409 for a state the target is not in) so a legitimate
- * client can branch without parsing prose — while the role messages stay
- * generic, in the same spirit as §6.3's 429s: an endpoint-probing caller must
- * not learn which role it almost had.
- *
- * First real callers: `services/doctor.service.ts` (Day 12). Booking-side
- * visibility ("bookable" below) is consumed by Day 13's public doctor list and
- * Phase 4's slot engine.
+ * Pure rules for doctor actions, based on the actor's role and the doctor's state.
+ * ADMIN handles verification and restoration; STAFF/ADMIN suspend or archive; doctors may edit their own profiles.
+ * Archived doctors can only be unarchived; rejected doctors require a new invitation. Suspension is independent of other states.
+ * Refusals use 403 for role violations and 409 for invalid states, with generic role messages.
  */
 
 export type DoctorAction =

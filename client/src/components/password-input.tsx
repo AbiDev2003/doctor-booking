@@ -3,16 +3,8 @@ import type { ComponentProps } from "react";
 import { Eye, EyeOff } from "lucide-react";
 
 /**
- * A password input with the eye toggle that shows/hides what was typed.
- * A drop-in replacement for the plain `<input type="password">` on the auth
- * pages: every prop — including the ref and the handlers react-hook-form's
- * `register` spreads in — lands on the input itself.
- *
- * Two deliberate details:
- * - The toggle is `type="button"`, so clicking it can never submit the
- *   surrounding form the way a bare button would.
- * - The component owns `type` (password/text); callers cannot accidentally
- *   leave the field in plain text.
+ * Password input with a show/hide toggle; all input props and refs pass through.
+ * The toggle cannot submit the form, and callers cannot override the input type.
  */
 export function PasswordInput({ className, ...props }: Omit<ComponentProps<"input">, "type">) {
   const [visible, setVisible] = useState(false);

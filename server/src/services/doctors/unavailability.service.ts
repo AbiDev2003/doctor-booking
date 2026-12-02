@@ -11,32 +11,10 @@ import type { ActorContext } from "./doctor.service.js";
 import type { DoctorUnavailabilityDto } from "../../schemas/unavailability.js";
 
 /**
- * plan.md §12 — the DoctorUnavailability write surface, Day 18.
- *
- * Shape, mirroring slot.service.ts:
- *
- *   read the target → check the actor (§4/§5.2 roles) → ONE transaction {
- *   insert the disruption + run the §12 cascade + writeAudit +
- *   writeDoctorHistory }.
- *
- * **What "close the affected slots" means here (decision 1).** It is a READ
- * concern, not a write one: the Day 17 read model already hides any slot
- * overlapping a `DoctorUnavailability`, so inserting the row closes the slots
- * and deleting it reopens them — with no slot row ever mutated. Marking a slot
- * `isDisabled` would also have to be reverted on removal, and would lie about
- * why the slot was closed.
- *
- * **The cascade runs inside the transaction.** §12's marker + notification rows
- * must commit atomically with the disruption that caused them; only the email
- * SEND is deferred (Phase 7). See `appointmentCascade.service.ts`.
- *
- * **Removal is blocked while any appointment references the row** (decision 3):
- * the FK is `onDelete: Restrict`, and a nulled marker would erase the
- * clinic-caused fact §17 refunds depend on. A 409 explains it rather than a raw
- * FK 500.
- *
- * **Roles (decision §4).** ADMIN/STAFF manage any doctor; a DOCTOR only their
- * own — re-checked here even though the route gates (Day 12 double-enforcement).
+ * Creates or removes doctor unavailability with cascade, audit, and history in one transaction.
+ * Overlapping slots are hidden by the read model; slot rows are not mutated.
+ * Removal is blocked while appointments reference the disruption, preserving clinic-cause data used by refunds.
+ * ADMIN/STAFF manage any doctor; doctors manage only their own.
  */
 
 export interface UnavailabilityMutationInput {

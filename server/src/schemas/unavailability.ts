@@ -1,19 +1,8 @@
 import { z } from "zod";
 
 /**
- * Day 18 request shapes — the DoctorUnavailability CRUD (plan.md §12).
- *
- * Mirrors schemas/slots.ts for the same reasons:
- *
- * - **No derived or state field.** `createdById` and the `startAt`/`endAt`
- *   instants are the service's to write (the instants are computed from the
- *   clinic's timezone, §3.2); a schema that accepted them would let a client
- *   pick the zone the cascade overlaps against.
- * - **The window is a clinic-local wall clock** — a `YYYY-MM-DD` date and
- *   `HH:MM` times — like a slot, converted once in the service through
- *   `localDateTimeToUtc` with `Clinic.timezone`.
- * - **Reason is mandatory** (§8.4's rule, which §12 inherits): a disruption
- *   that closes bookable time and can trigger refunds must say why.
+ * Unavailability request schemas accept clinic-local dates/times and a required reason.
+ * The service derives the creator and UTC instants using `Clinic.timezone`.
  */
 
 /** Path params: an unavailability id is a uuid(7); Prisma would otherwise 500 on a cast. */

@@ -1,39 +1,10 @@
 import { addCalendarDays } from "./time.js";
 
 /**
- * plan.md §11 — the pure predicate that decides whether a dated Slot is
- * BOOKABLE, Day 17.
- *
- * This is the read model's judgment call, split from the I/O for the same
- * reason `doctorState.ts` and `slotGuard.ts` are: the answer is a property of
- * inputs the caller has already fetched (a slot row, the clinic's tunables,
- * the doctor's unavailabilities, an instant), so it is unit-testable without a
- * database while the DB-backed harness still belongs to a later day.
- *
- * **Advisory, not authoritative.** This decides what the anonymous storefront
- * *shows*. Day 19's booking transaction re-checks every one of these
- * conditions inside its own transaction against live rows (§5.2's race guard),
- * because a listing can be a few milliseconds stale without being wrong — but
- * it must never show a slot that is *obviously* unbookable. Two deliberate
- * choices fall out of that:
- *
- * - **Fullness reads the stored counters** (`bookedCount + heldCount >=
- *   maxPatients`, §8.1), not a live row-count. A stale counter that is too
- *   HIGH only hides a slot that might have been free — the safe direction. A
- *   stale counter that is too LOW cannot occur, because released holds lower
- *   `heldCount` (schema.prisma:494), so the read model can under-show, never
- *   over-show. The authoritative re-count is Day 19's job.
- * - **The doctor filter is the same §5 rule** (`isBookable`) the public list
- *   uses, applied by the service through `bookableFilter`. One definition,
- *   so listing and booking cannot disagree about who is bookable.
- *
- * The five hides, in the order `isSlotBookable` applies them, all from the
- * Day 17 spec: disabled slots (§8.4), full slots (§8.1), slots already started
- * or inside the lead-time window (§8.5), dates outside the booking horizon
- * (§10), and slots overlapping a `DoctorUnavailability` (§11/§12). Time-zone
- * discipline (§3.2): every instant comparison reads the UTC `startAt`/`endAt`,
- * never a wall clock; the horizon compares clinic-local `YYYY-MM-DD` strings,
- * which sort chronologically because they are zero-padded.
+ * Advisory predicate for whether a slot should appear bookable; the booking transaction rechecks it against live data.
+ * Stored counters may hide a slot that is actually free, but the atomic booking update remains authoritative for capacity.
+ * Uses the shared doctor-bookable rule and excludes disabled, full, started, too-soon, out-of-horizon, or unavailable slots.
+ * Compare instants in UTC and booking-horizon dates in the clinic's local calendar.
  */
 
 /** A half-open instant window `[startAt, endAt)` — a slot or a disruption. */

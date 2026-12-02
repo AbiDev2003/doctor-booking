@@ -24,37 +24,10 @@ import {
 } from "../appointments/appointmentCascade.service.js";
 
 /**
- * plan.md §5, §5.1, §5.2 — the doctor lifecycle, Day 12.
- *
- * Shape of everything in this file, without exception:
- *
- *   read the target → `assertDoctorAction` (pure §5 matrix, lib/doctorState.ts)
- *   → ONE transaction { conditional update (the race guard) + revokeAllSessions
- *      where the plan demands it + writeAudit + writeDoctorHistory }.
- *
- * The conditional `updateMany` inside the transaction is what makes a
- * concurrent actor lose cleanly: two admins suspending at once both pass the
- * matrix, exactly one flips `suspended_at IS NULL`, and the loser gets a 409
- * rather than a second audit row overwriting the first suspension's timestamp
- * and reason.
- *
- * **§12 cascade (suspend/archive, Day 18):** plan §5.2 makes suspension and
- * archive auto-trigger the §12 affected-appointment cascade (email every
- * patient with a future CONFIRMED booking, waive the cutoff, auto-cancel and
- * refund at slot end). That is wired below to the SAME `applyUnavailabilityCascade`
- * `createDoctorUnavailability` runs, with an open-ended window (§12 says
- * suspension "reuses this same cascade"). Appointments do not exist until Day
- * 19, so today it is a no-op that only closes the seam; on top of it, status
- * flip + every session revoked in the same transaction mean login dies at once
- * (Day 9's per-request re-check in middleware/auth.ts blocks any access token
- * still in flight).
- *
- * **Role limits are enforced twice on purpose:** the route gates (Day 10's
- * `requireRole`) decide who may reach each endpoint, and the matrix re-decides
- * inside the service. TypeScript cannot see middleware composition, and a
- * route wired in the wrong order is exactly the kind of mistake that survives
- * until an attacker finds it. The matrix is also where the role rules are
- * unit-tested (tests/doctorState.test.ts), so they must live there regardless.
+ * Applies doctor lifecycle rules and writes state, audit, history, and required session revocations in one transaction.
+ * Conditional updates detect concurrent state changes and prevent duplicate audits from overwriting the original reason.
+ * Suspension/archive also run the unavailability cascade and revoke sessions.
+ * Routes gate access; services recheck roles to protect against middleware misconfiguration.
  */
 
 /** The actor behind a §20/§5.2 write: identity + the name snapshot (§20). */
@@ -744,29 +717,9 @@ async function materializeAfterStateChange(doctorId: string): Promise<void> {
 }
 
 /**
- * §5.2's field split, enforced on every edit:
- *
- * - **Credential change by the doctor** → a `DoctorCredentialChangeRequest`
- *   is created and the live profile is untouched. The doctor keeps their
- *   current verification status, public credentials and bookability; only an
- *   ADMIN applying the request writes the new values. The admins are notified
- *   by email with the doctor's identifying details and the proposed changes.
- * - **Credential change by STAFF/ADMIN** → still a direct §5.2 write: status
- *   moves to `PENDING_VERIFICATION` and `suspendedAt` is deliberately NOT
- *   touched. Existing appointments are never changed here.
- * - **Descriptive change only** (name, fee) → status does not move.
- * - **Either kind on an ARCHIVED or REJECTED doctor** → refused by the matrix
- *   before any write: ARCHIVED restores only through UNARCHIVE, REJECTED is
- *   terminal (§5).
- *
- * The guarded profile update inside the transaction closes the race between
- * the matrix read and the write: an archive committed in that window makes
- * the row unwritable, and the user-name update commits in the same transaction.
- *
- * `consultationFee` is ADMIN/STAFF-only (checked at the top): money is clinic
- * configuration, and a doctor may not set their own price — §5.2's "STAFF may
- * edit descriptive fields" is the clinic acting on a doctor's listing, not
- * the doctor acting on their contract.
+ * Doctor credential edits create an admin-reviewed request; STAFF/ADMIN credential edits move the profile to PENDING_VERIFICATION.
+ * Descriptive edits do not change status. ARCHIVED and REJECTED profiles cannot be edited.
+ * Conditional updates detect concurrent state changes; only STAFF/ADMIN may set consultation fees.
  */
 export async function updateDoctorProfile(
   input: UpdateDoctorProfileInput,
@@ -1376,18 +1329,8 @@ export interface DoctorStateActionInput extends RequestMeta {
 }
 
 /**
- * `PENDING_VERIFICATION → VERIFIED`, ADMIN-only — and the last checkpoint for
- * §5's "Required verification information": the matrix has already proven the
- * actor may decide and the doctor is pending; this refuses to badge a doctor
- * whose qualification/license/specialization/experience/association is
- * incomplete. The rule could have lived at submission time, but a credential
- * edit triggers re-verification automatically (§5.2) with no submit step to
- * intercept — so the only moment that sees EVERY path is the decision itself.
- *
- * Suspension is orthogonal: verifying a suspended doctor is allowed and leaves
- * `suspendedAt` set, so they become verifiable-but-unbookable — un-suspending
- * later restores bookability without a second verification (§5's derived
- * rules).
+ * Verifies a pending doctor only when all required profile and credential fields are present.
+ * Verification does not clear suspension; an admin must unsuspend separately.
  */
 export async function verifyDoctor(input: DoctorStateActionInput): Promise<void> {
   await prisma.$transaction(async (tx) => {

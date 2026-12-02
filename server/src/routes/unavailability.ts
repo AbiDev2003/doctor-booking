@@ -25,23 +25,8 @@ import {
 import type { ActorContext } from "../services/doctors/doctor.service.js";
 
 /**
- * plan.md §12 — the DoctorUnavailability write surface, Day 18.
- *
- * Mounted at `/api/v1/unavailabilities`:
- *
- * - `GET    /?doctorId=…`   list one doctor's disruptions
- * - `POST   /`              mark one doctor unavailable (201)
- * - `DELETE /:id`           remove one disruption (mandatory reason)
- *
- * **Roles.** ADMIN and STAFF manage any doctor's unavailability; a DOCTOR only
- * their own — the schedule-router pattern (decision 2, Day 15): the
- * `requireRole(DOCTOR, ADMIN, STAFF)` gate admits the three, then
- * `requireSelfOrRole` splits ownership where the target doctor is visible (GET
- * query and POST body). For DELETE the owning doctor lives on the row, so the
- * service does the ownership check (the schedules.ts PATCH/DELETE precedent).
- *
- * The route gates alone are not the authority — Day 12's double-enforcement:
- * the service re-checks role and ownership regardless of this composition.
+ * ADMIN/STAFF can manage any doctor's unavailability; doctors can manage only their own.
+ * Services recheck role and ownership, and deletion requires a reason.
  */
 export const unavailabilitiesRouter = Router();
 

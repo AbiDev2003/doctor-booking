@@ -52,29 +52,9 @@ import { accountInvitationEmail } from "../lib/emailTemplates.js";
 import type { ActorContext } from "../services/doctors/doctor.service.js";
 
 /**
- * plan.md §5, §5.1, §5.2 — the doctor + staff management surface, Day 12.
- *
- * Two routers live in this file because they are one domain with two
- * prefixes:
- *
- * - `doctorsRouter`  → `/api/v1/doctors` (invite, list, detail, edit, lifecycle)
- * - `staffRouter`    → `/api/v1/staff`   (admin-only staff invitation)
- *
- * **Guards come in layers, and the layers disagree on purpose.** The route
- * gates (`requireRole`) decide who may REACH each endpoint — §5.2's role
- * limits: staff may create/update/suspend/archive doctors but never verify,
- * reject, un-suspend or un-archive, and nobody but staff/admin touches the
- * roster at all. The pure matrix in `lib/doctorState.ts` re-decides the same
- * rules inside the service, because TypeScript cannot see middleware
- * composition and a route wired in the wrong order is exactly the mistake a
- * permission boundary must not depend on. The unit tests in
- * `tests/doctorState.test.ts` pin the matrix; these gates pin the endpoints.
- *
- * `requireAuth` runs router-wide (`doctorsRouter.use`) rather than per-route
- * for the same reason the auth router registers its burst guard once: every
- * route here is authenticated, and a future route added to this file must
- * inherit the gate instead of forgetting it. The one assertion that the
- * composition actually held is `authenticatedUser` below — checked, not `!`.
+ * Doctor and staff management routes.
+ * Route middleware gates access; `doctorState` rechecks permissions inside services.
+ * Authentication applies to the whole router, and `authenticatedUser` verifies the middleware contract.
  */
 export const doctorsRouter = Router();
 export const staffRouter = Router();

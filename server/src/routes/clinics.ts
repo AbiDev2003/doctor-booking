@@ -11,21 +11,9 @@ import { getClinicSettings, updateClinicSettings } from "../services/clinic.serv
 import type { ActorContext } from "../services/doctors/doctor.service.js";
 
 /**
- * plan.md §3.2 — the clinic settings surface, Day 16 (decision 9).
- *
- * Two routes:
- *
- * - `GET   /api/v1/clinics/settings`   read the tunables (ADMIN/STAFF)
- * - `PATCH /api/v1/clinics/settings`   change 1..6 scheduling tunables (ADMIN)
- *
- * **Scope.** The PATCH admits exactly the six scheduling tunables —
- * `bookingHorizonDays`, `cancelCutoffMinutes`, `holdDurationMinutes`,
- * `minLeadMinutes`, `reminderLeadMinutes`, `maxActiveBookingsPerPatient`,
- * `unclosedBookingReminderMinutes` — and nothing else (the schema has no fields for `timezone`, `currency`,
- * `name` or `defaultConsultationFee`, so those cannot be smuggled in). A
- * widened horizon re-stocks via the generator after commit (decision 10); the
- * audit row is one `CLINIC_SETTINGS_UPDATED` per request, written in the same
- * transaction as the change (the `writeAudit` contract).
+ * Clinic settings API: ADMIN/STAFF can read settings; only ADMIN can update scheduling limits.
+ * The schema restricts updates to approved fields; widening the horizon triggers slot generation after commit.
+ * Settings changes and their audit entry are written in one transaction.
  */
 export const clinicsRouter = Router();
 

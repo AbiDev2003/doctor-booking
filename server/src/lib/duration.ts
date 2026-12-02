@@ -1,17 +1,6 @@
 import { AppError } from "./appError.js";
 
-/**
- * Duration strings ("30s", "15m", "2h", "7d") to milliseconds.
- *
- * Lives in `lib/` rather than in `config.ts` because two very different layers
- * need it and neither should own it: the config schema validates the *shape*
- * of an operator-supplied duration, and the rate limiter has to *compute* with
- * one. A second copy of this regex in the service is the kind of divergence that
- * lets `LOCKOUT_WINDOW=15x` boot cleanly and then silently mean something else.
- *
- * It is deliberately NOT in `lib/time.ts`: that module's own contract is three
- * named jobs involving clinic wall clocks, and this is neither of them.
- */
+/** Parses supported duration strings and converts them to milliseconds for config validation and rate limits. */
 
 export const DURATION_PATTERN = /^\d+[smhd]$/;
 

@@ -46,19 +46,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 
 /**
- * §28's schedule + availability editor (Day 31).
- *
- * Two surfaces over the existing server CRUD:
- * - **Weekly template** — the recurring windows that generate slots (§11).
- *   A DOCTOR may create their own window (including `maxPatients`), move the
- *   weekday/times, and delete it with a reason. `maxPatients` is read-only on
- *   edit because the server refuses a DOCTOR changing capacity (§8.3).
- * - **Time off** — `DoctorUnavailability` windows (§12), not slot mutation.
- *   Slots stay ADMIN/STAFF-only; marking time off is the doctor's availability
- *   tool. The server reports how many CONFIRMED bookings it flagged.
- *
- * Deletes never touch already-generated slots (§11); the confirm dialog says so
- * rather than letting a doctor assume bookings vanished with the window.
+ * Doctor schedule and time-off editor.
+ * Doctors can manage their weekly windows, but capacity edits and slot mutations remain restricted to staff.
+ * Time off flags affected bookings; deleting a template does not delete generated slots.
  */
 
 const WEEKDAYS: Weekday[] = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]

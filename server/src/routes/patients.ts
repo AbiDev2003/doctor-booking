@@ -12,19 +12,8 @@ import { attachProvisionalPatientEmail } from "../services/staff/patientEmail.se
 import { getPatientVisitHistory, listPatientSlotView } from "../services/staff/staffDesk.service.js";
 
 /**
- * plan.md §16 — the returning-patient lookup (Day 32).
- *
- *   GET  /api/v1/patients/visit-history?phone=…   ADMIN, STAFF
- *   POST /api/v1/patients/:id/email               ADMIN, STAFF
- *
- * Read-only and phone-keyed. The route's job is the role gate and the query
- * shape; normalization, the metrics and the upcoming rows live in the service.
- * A phone the clinic has never seen answers `found: false` rather than a 404 —
- * "new patient" is a normal desk answer and the UI offers the walk-in form.
- *
- * Day 34 adds the one write the desk needs on a provisional record: attach or
- * correct an email that was omitted at booking. It is not a login path; the
- * service keeps the target provisional and leaves verification to the patient.
+ * STAFF/ADMIN patient lookup by phone and provisional-email update routes.
+ * Unknown phone numbers return `found: false`; email updates do not create login access or verify the address.
  */
 export const patientsRouter = Router();
 

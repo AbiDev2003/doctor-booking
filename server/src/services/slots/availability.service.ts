@@ -11,27 +11,9 @@ import { getClinicSettings } from "../clinic.service.js";
 import { assertBookableDoctor } from "../public.service.js";
 
 /**
- * plan.md §11 — the public read-only "bookable slots for doctor X on date D"
- * surface, Day 17.
- *
- * The thin I/O shell around the pure predicate in `lib/availability.ts`: it
- * loads the doctor (404 if not bookable, via the same §5 rule the public site
- * uses), the clinic tunables, the day's slots and the disruptions that touch
- * the day, then lets `isSlotBookable` do the judging. Everything time-related
- * goes through `lib/time.ts` — the query date is a clinic-local calendar day
- * (§3.2), so "today" and the horizon come from `utcToLocalDateTime(now,
- * zone)`, never the server's own day.
- *
- * This is a read model only. It deliberately does NOT re-count live
- * appointments or holds: the stored counters are enough to avoid showing an
- * obviously-full slot, and Day 19's booking transaction is where the
- * authoritative re-check lives (§8.6). See `lib/availability.ts` for why the
- * counters' staleness can only ever hide a slot, never show a booked one.
- *
- * A date outside `[today, today + horizon]` is an EMPTY list, not an error
- * (locked decision 6): it is a legitimate answer to "are there slots then" —
- * there are none — and it keeps the client's date input bounded by the same
- * horizon the server enforces.
+ * Read model for bookable slots on a clinic-local date.
+ * Uses the shared availability predicate and stored counters; booking rechecks live rules and capacity.
+ * Dates outside the booking horizon return an empty list.
  */
 
 export interface AvailableSlot {

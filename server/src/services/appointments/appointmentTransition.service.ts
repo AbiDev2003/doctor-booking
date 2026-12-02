@@ -22,32 +22,9 @@ import type { AppointmentDto } from "../../schemas/appointments.js";
 import type { ActorContext } from "../doctors/doctor.service.js";
 
 /**
- * plan.md §13 / §13.1 — the appointment status-transition services, Day 21.
- *
- * Five verbs over `POST /api/v1/appointments/:id/...`, each a thin wrapper that
- * supplies its own §13 row plus the clock/condition wall the matrix row implies,
- * then hands off to ONE shared `performTransition`. Every rule the transition
- * turns on lives in the pure `lib/transitionGuard.ts`; this file owns only the
- * transaction — read, judge, conditionally write, and record.
- *
- * **The shared transaction, in order, and why the order is the argument:**
- *
- *   1. Load the appointment + its slot inside the transaction (the slot's
- *      `startAt`/`endAt` are what the §13.1 clock walls read).
- *   2. Ownership — only for the patient self-cancel path, and BEFORE the matrix,
- *      so a stranger gets 403 whether or not the status would allow the move.
- *   3. `assertTransition` — the §13 matrix against the status just read.
- *   4. The verb's own wall (arrival window, no-show window, patient cutoff).
- *   5. Closing a visit (`COMPLETED`/`NO_SHOW`) with a `PENDING` payment is
- *      refused (§13.1) — a no-op until Phase 6 has payment rows.
- *   6. `UPDATE … WHERE status = <the one we read>` — the race backstop. A
- *      transition that committed first wins; the loser gets a concrete 409.
- *   7. Freeing the seat, but only when the status LEAVES the seat-holding set
- *      (§8.1): `CANCELLED`/`REJECTED` free it, `ARRIVED`/`COMPLETED`/`NO_SHOW`
- *      do not.
- *   8. The `AppointmentHistory` event, the §18 notification row (cancel/reject
- *      only) and the §20 audit row — all in the same transaction, so a status
- *      change and its records commit together or not at all.
+ * Applies appointment transitions through one shared transaction.
+ * The transaction checks ownership and transition rules, conditionally updates status to detect races, and adjusts seat counters when needed.
+ * History, notifications, and audit records commit with the status change.
  */
 
 /** The `HH:MM` a client renders from the slot's `@db.Time(0)` column. */

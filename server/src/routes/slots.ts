@@ -23,24 +23,9 @@ import {
 import type { ActorContext } from "../services/doctors/doctor.service.js";
 
 /**
- * plan.md §8.4, §8.2 — the dated-Slot management surface, Day 16.
- *
- * Five routes:
- *
- * - `GET   /api/v1/slots?doctorId=…&slotDate=…`   management list
- * - `POST  /api/v1/slots`                         one manual slot (201)
- * - `PATCH /api/v1/slots/:id`                     capacity-only or time/date edit
- * - `POST  /api/v1/slots/:id/disable`             audited availability split
- * - `POST  /api/v1/slots/:id/enable`              audited re-enable
- *
- * **Roles (decision 1).** ADMIN and STAFF only — a DOCTOR's availability tool
- * is Day 18's `DoctorUnavailability`, never slot mutation, so unlike the
- * schedules router there is no `requireSelfOrRole` owner split: every STAFF
- * member may manage any doctor's slots (§4). The gate admits exactly the two
- * roles, and the SPVL service re-enforces them (Day 12's double-enforcement).
- *
- * No hard DELETE (decision 7): disable is the removal semantics, audited with
- * a mandatory reason. Bulk-week create (`POST /slots/bulk`) is deferred.
+ * ADMIN/STAFF-only routes for dated-slot listing, creation, updates, disable, and re-enable.
+ * Doctors manage availability through unavailability requests, not slot mutations.
+ * Slots are disabled rather than deleted; disabling requires an audited reason.
  */
 export const slotsRouter = Router();
 

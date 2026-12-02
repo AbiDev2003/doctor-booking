@@ -10,20 +10,8 @@ import type { ActorContext } from "../doctors/doctor.service.js";
 import type { DbClient } from "../../lib/prisma.js";
 
 /**
- * plan.md §17 — pay-at-clinic money at the desk, Day 26.
- *
- * The booking transaction creates a `PENDING` `Payment` with no gateway ids and
- * no method. This service is the only thing that turns that receivable into
- * cash/card/UPI income (`collectOfflinePayment`) or writes it off
- * (`voidPendingPaymentForAppointment`). Nothing here calls a gateway: the money
- * is physically at the desk, so the staff member's report is the proof and the
- * audit trail is the receipt.
- *
- * `collectOfflinePayment` locks the appointment row first. Cancellation and
- * auto-cancel void the receivable inside their own transaction, so the lock
- * makes "collect" and "cancel" serialize: either the collection wins and the
- * cancel sees PAID (queueing a hand-back), or the cancel wins and the
- * collection sees CANCELLED and refuses.
+ * Records or voids pay-at-clinic receivables; this service does not call a payment gateway.
+ * Lock the appointment so collection and cancellation serialize; cancellation after payment queues a hand-back.
  */
 
 function assertDeskActor(actor: ActorContext): void {

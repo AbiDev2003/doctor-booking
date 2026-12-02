@@ -1,17 +1,6 @@
 import Razorpay from "razorpay";
 
-/**
- * plan.md §17 — the payment-provider seam (Day 23).
- *
- * §17 asks for a payment layer "abstracted enough that another provider could
- * theoretically be introduced later", and this file is that layer in its
- * smallest honest form: a two-method-worth interface, one Razorpay factory,
- * and the two pure helpers the tests can pin without a network or a key.
- *
- * Nothing here reads `config.ts` — the caller (paymentOrder.service.ts) owns
- * the environment decision, so this module stays importable by `npm test`
- * with no `.env` at all, exactly like `lib/fee.ts`.
- */
+/** Payment gateway interface, Razorpay adapter, and pure helpers. Configuration stays with the calling service. */
 
 /** What the service asks the gateway to create — money as integer subunits. */
 export interface GatewayOrderParams {
@@ -88,17 +77,8 @@ export function toGatewayRefundParams(input: GatewayRefundParams): GatewayRefund
 }
 
 /**
- * Builds the Razorpay-backed gateway.
- *
- * The echo check inside `createOrder` is §17 step 4's spirit applied at
- * creation time: an order that answers back with a different amount or
- * currency than was asked for is a broken channel, and a broken channel must
- * never reach the `Payment` row — the caller sees a plain error and takes the
- * `FAILED` path.
- *
- * `keyId` is returned with every order because the browser needs the publishable
- * key to open checkout; shipping it in the order response is what keeps the
- * client free of any Razorpay env var of its own.
+ * Builds the Razorpay adapter and verifies the returned order matches the requested amount and currency.
+ * Returns the publishable key so the browser needs no gateway environment settings.
  */
 export function createRazorpayGateway(keyId: string, keySecret: string): PaymentGateway {
   const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });

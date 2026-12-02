@@ -17,20 +17,9 @@ export interface AttachPatientEmailInput {
 type TransactionRunner = <T>(operation: (tx: Prisma.TransactionClient) => Promise<T>) => Promise<T>;
 
 /**
- * Day 34 — attach an address to a desk-created provisional patient.
- *
- * Provisional patients are the one account type the patient-facing
- * `/auth/change-email` flow cannot reach: they have no password and no session.
- * The desk already typed the address while booking, so this is the missing
- * correction path when it was omitted or mistyped.
- *
- * Deliberately narrow:
- * - STAFF/ADMIN only, and the target must still be provisional. Once a real
- *   patient claims the account, email changes go through the verified,
- *   patient-owned flow.
- * - The address is attached, not verified: staff cannot prove inbox ownership,
- *   so `emailVerifiedAt` stays null. Attaching alone does not create a login.
- * - The write and its audit row commit together, like every identity change.
+ * Attaches or corrects the email on a provisional desk-created patient.
+ * STAFF/ADMIN only; claimed accounts use the patient-owned verification flow.
+ * Staff cannot verify mailbox ownership, so leave `emailVerifiedAt` null and write the audit with the change.
  */
 export async function attachProvisionalPatientEmail(
   input: AttachPatientEmailInput,

@@ -1,35 +1,15 @@
 import type { PaymentOrder } from "./api";
 
 /**
- * Days 23–24 — the browser half of §17: Razorpay's hosted checkout.
- *
- * checkout.js is loaded lazily from Razorpay's CDN on the FIRST "Pay online"
- * tap, so the storefront's normal page loads pay nothing for a payment provider
- * nobody has asked yet. The module holds at most one loader promise; a failed
- * load clears it so the next tap retries.
- *
- * This layer is a MESSENGER and knows it: it opens the window and hands back
- * either the gateway's `order_id/payment_id/signature` triple (→ the page
- * POSTs it to /payments/verify) or `"dismissed"`. It never claims a payment
- * succeeded — only the server's signature recomputation does (§17 step 3) —
- * and it never claims a booking: the appointment is born in the verify
- * transaction, not here.
+ * Browser-side Razorpay Checkout integration.
+ * Checkout loads on demand and returns the gateway response or `"dismissed"`.
+ * Only the server verifies payment and creates the appointment.
  */
 
-/**
- * What an opened checkout settles to: the gateway's success triple, or the
- * patient backing out. `"dismissed"` is not a verdict on money — the gateway
- * may not even have attempted anything — which is exactly why it is the only
- * outcome this module names itself.
- */
+/** Checkout result: the gateway response or `"dismissed"`; dismissal does not indicate payment status. */
 export type CheckoutResult = CheckoutSuccess | "dismissed";
 
-/**
- * The triple Razorpay hands the browser after a successful payment, in the
- * gateway's own field names (the server schema mirrors them verbatim). Passed
- * through untouched: every field is worthless until the server recomputes the
- * signature over it.
- */
+/** Razorpay response fields passed unchanged for server-side signature verification. */
 export interface CheckoutSuccess {
   razorpay_order_id: string;
   razorpay_payment_id: string;
@@ -75,14 +55,9 @@ function loadCheckoutScript(): Promise<void> {
 }
 
 /**
- * Opens checkout for an order and settles when the window closes — the
- * gateway's success triple when the patient completed the flow, `"dismissed"`
- * when they backed out. Verification is the CALLER's next step (§17 step 3),
- * deliberately outside this module: a closing window says nothing about money.
- *
- * `handler` and `modal.ondismiss` may BOTH fire as the modal closes on some
- * paths, so the promise settles exactly once (first outcome wins — the handler
- * always runs before the dismiss callback on Razorpay's success path).
+ * Opens Checkout and resolves with the gateway response or `"dismissed"`.
+ * The caller must verify payment on the server; closing the modal proves nothing.
+ * Success and dismiss callbacks can both fire, so the promise settles once.
  */
 export async function openRazorpayCheckout(
   order: PaymentOrder,

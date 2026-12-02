@@ -1,22 +1,9 @@
 import { z } from "zod";
 
 /**
- * Day 16 request shapes — the dated Slot CRUD (§8.4) and the clinic settings
- * surface (§3.2).
- *
- * Three rules run through every schema here (mirroring schemas/schedules.ts):
- *
- * - **No counter or status field, ever.** `bookedCount`, `heldCount`,
- *   `isDisabled` and `disabledReason` are properties of the slot row, owned by
- *   the service and the §8.4 guards; a schema that accepted them would be the
- *   client deciding server rules (§3.4). Disabling is its own verb with its
- *   own mandatory reason, not a boolean on an edit.
- * - **Times are `HH:MM` strings**, the wall clock staff type, and `slotDate`
- *   is a `YYYY-MM-DD` clinic-local calendar date — both become real columns
- *   in the service (matching the generator's `timeValue`/`dateValue` shapes).
- * - **Windows are half-open `[start, end)` and never overnight**:
- *   `endTime` must be strictly after `startTime`, so an edit cannot quietly
- *   produce a negative-length slot.
+ * Slot and clinic-settings request schemas use clinic-local dates and `HH:MM` times.
+ * Clients cannot set counters or disabled state; disabling is a separate action with a reason.
+ * Time windows are half-open and cannot cross midnight.
  */
 
 /** Path params: a slot id is a uuid(7); Prisma would otherwise 500 on a cast. */

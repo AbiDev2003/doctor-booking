@@ -19,37 +19,9 @@ import type { AppointmentDto } from "../../schemas/appointments.js";
 import type { ActorContext } from "../doctors/doctor.service.js";
 
 /**
- * plan.md §15 / §8.1 / §13 — book a slot, Day 19 (pay-at-clinic path).
- *
- * One transaction, in this order, and the order is the correctness argument:
- *
- *   1. `SELECT … FROM users WHERE id = patient FOR UPDATE` — the §15 patient-row
- *      lock. It serializes this patient's concurrent attempts for the whole
- *      transaction, which is what makes the per-patient cap (step 5) safe from a
- *      read-then-write race, and it is where §6.3's email-verified gate is read.
- *   2. Load the slot + doctor and re-apply §5's bookability rule in-transaction
- *      (a suspended doctor cannot be raced into a booking).
- *   3. The non-capacity guards: disabled/started/horizon/unavailability (§8.5,
- *      §10, §11, §12).
- *   4. The same-slot duplicate check — the clean 409 in front of §15's partial
- *      unique index, which the catch below also maps.
- *   5. The per-patient cap, counting CONFIRMED/ARRIVED bookings **and** live
- *      holds (§15).
- *   6. THE GUARDED UPDATE — `booked_count + 1 WHERE booked_count + held_count <
- *      max_patients`. This is the only authoritative capacity decision; zero
- *      rows affected is `SLOT_FULL`. Prisma's `where` cannot express a
- *      column-vs-column comparison, so it is raw SQL (§15's literal statement).
- *   7. Create the appointment born `CONFIRMED` with its booking-time snapshots,
- *      its PENDING pay-at-clinic receivable (when the fee is non-zero), its
- *      `AppointmentHistory` BOOKED event and its audit row — all in the same
- *      transaction, so the seat, the booking, its receivable and its records
- *      commit or none.
- *
- * No `SeatHold` here: pay-at-clinic has no money upfront and nothing to hold
- * (§17). The `Payment` row is the desk's receivable, born `PENDING` and settled
- * by the Day 26 collection route or voided when the booking is cancelled. The
- * queue position (a rank over `bookingTime`, never a stored counter) falls out
- * of this row later.
+ * Books a pay-at-clinic appointment in one transaction.
+ * Lock the patient, recheck eligibility and slot rules, enforce the active-booking cap, then atomically claim capacity.
+ * Create the CONFIRMED appointment, receivable, history, and audit together; no seat hold is needed without upfront payment.
  */
 
 export interface BookAppointmentInput {

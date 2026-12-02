@@ -7,23 +7,8 @@ import { parseAuditCursor } from "../lib/auditCursor.js";
 import { listAuditEntries } from "../services/audit.service.js";
 
 /**
- * plan.md §20 — the audit read surface, Day 20 (decision 4).
- *
- *   GET /api/v1/audit   newest-first page of AuditLog rows (ADMIN only)
- *
- * The write side has existed since Day 11 (`audit.service.ts`); this is the
- * read half §20's insert-and-read contract allows and the one Day 11's locked
- * decision deferred here ("the minimal writer — Day 20 adds reads/exports").
- * It is API-only: the admin dashboard that renders it is Day 33, and no file
- * export exists in MVP (§42).
- *
- * **ADMIN, not ADMIN/STAFF.** The trail records who did what across the whole
- * clinic — including STAFF's own actions — and plan.md's role table gives ADMIN
- * "View audit logs" while STAFF explicitly "cannot view full audit logs"
- * (their own actions remain audited). STAFF get their operational views
- * (Day 32), not the tape. The gate is the route's only check: this is a read,
- * so there is no service-level role re-enforcement (the double-enforcement
- * pattern protects mutations a miswired route could open up).
+ * ADMIN-only, newest-first audit-log API with cursor pagination.
+ * Audit writes remain in the service layer; this router exposes reads only and has no file export.
  */
 export const auditRouter = Router();
 

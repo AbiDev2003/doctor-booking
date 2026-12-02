@@ -9,36 +9,13 @@ import { queueRefundForAppointment } from "../payments/refund.service.js";
 import type { ActorContext } from "../doctors/doctor.service.js";
 
 /**
- * plan.md §12 — the affected-appointment cascade, Day 18.
- *
- * Two halves, both here because §12 says a suspension/offboarding "reuses this
- * same cascade":
- *
- * 1. **Mark time** (`applyUnavailabilityCascade`) — when a disruption is
- *    created, every CONFIRMED appointment whose slot overlaps the window is
- *    flagged clinic-caused and its patient queued a notification. This runs
- *    INSIDE the caller's transaction so the marker and the notification rows
- *    commit with the disruption; if any write fails, none of it happened and
- *    no patient was told about a disruption that does not exist.
- *
- * 2. **Slot end** (`autoCancelAfterSlotEnd`) — the §12 auto-cancel job. Once a
- *    flagged appointment's slot has ended, the booking is cancelled and the
- *    refund path is opened, with `actorName = "system"` on every record
- *    (schema.prisma:849). Nothing schedules this yet — the interval runner is
- *    Day 29 — but the job is real and the DoD calls it directly.
- *
- * **The [T] rule is not a special case; it is the selection filter.**
- * `selectOnlyConfirmed` (`lib/unavailability.ts`) is the one predicate both
- * halves apply, so ARRIVED/COMPLETED/NO_SHOW rows are never marked and never
- * auto-cancelled — attendance is never overwritten.
+ * Handles unavailability and suspension/archive cascades.
+ * Mark overlapping CONFIRMED appointments as clinic-caused and queue notices in the same transaction as the disruption.
+ * After the slot ends, auto-cancel affected appointments and open the refund path.
+ * Both paths select only CONFIRMED appointments; attendance and history are never overwritten.
  */
 
-/**
- * The far-future end for a suspension/archive cascade, which has no window: the
- * disruption is open-ended, so every FUTURE CONFIRMED booking is affected. A
- * concrete sentinel (rather than a null) keeps the overlap query uniform, and
- * 9999 is comfortably inside Postgres's timestamptz range.
- */
+/** Sentinel end time for open-ended suspension/archive windows. */
 export const OPEN_ENDED_WINDOW_END = new Date("9999-12-31T23:59:59.999Z");
 
 export interface CascadeInput {
@@ -62,17 +39,9 @@ export interface CascadeResult {
 }
 
 /**
- * Flags every still-CONFIRMED appointment of `doctorId` overlapping `window`
- * and queues each patient a `DOCTOR_UNAVAILABLE` notification.
- *
- * **The first marker wins.** When a second disruption overlaps an appointment
- * already flagged by an earlier one, the existing `doctorUnavailabilityId` is
- * LEFT ALONE (schema comment: one marker, no overwrite) but the patient is
- * notified again — overlapping disruptions are two real events, and §18 makes
- * only the reminder once-only. That asymmetry is the reason the query does not
- * simply filter `doctorUnavailabilityId: null`.
- *
- * Must be called inside a transaction; the caller owns the row this writes.
+ * Flags overlapping CONFIRMED appointments and queues patient notifications.
+ * Keep the first disruption marker, but notify for each new overlapping disruption.
+ * Call inside the transaction that creates the disruption.
  */
 export async function applyUnavailabilityCascade(
   client: DbClient,

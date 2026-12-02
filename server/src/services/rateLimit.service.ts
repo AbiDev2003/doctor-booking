@@ -5,40 +5,12 @@ import { config } from "../config.js";
 import { durationToMs } from "../lib/duration.js";
 
 /**
- * §6.3 rate limiting, backed by the `auth_attempts` table (plan.md:472-481).
- *
- * Two key types, and they defend different things. The **identity key** (the
- * normalised email) is the primary defence and the only one that protects one
- * account from being guessed. The **IP key** is a secondary volume cap that
- * guards account sweeping across many addresses and OTP email-bombing. Neither
- * subsumes the other: an attacker spraying one address from a botnet is stopped
- * only by the identity key, and a sweep across ten thousand addresses from one
- * host is stopped only by the IP key.
- *
- * Structure: every *judgment* here is a pure function over timestamps, and the
- * database is only ever asked for those timestamps. That split is what makes
- * Day 9's `[T]` tests possible without the Day 35 harness, and it keeps the part
- * that is easy to get wrong — the escalation ladder and the window boundary —
- * readable in one screen.
- *
- * Every 429 raised from this module carries the SAME message (§6.3: "responses
- * never reveal whether an address exists"), so the message cannot be used as an
- * oracle. `Retry-After` is attached by the error handler from `details`.
+ * Database-backed auth limits use normalized identity and IP keys for different threats.
+ * Identity limits protect one account; IP limits restrict account sweeping and OTP floods.
+ * Window decisions are pure functions over timestamps, and all 429 responses use a generic message to prevent enumeration.
  */
 
-/**
- * Bucket for a request whose client address could not be determined.
- *
- * `ip_key` is NOT NULL (`schema.prisma:1039`), and `getClientIp` returns null
- * rather than an unparseable string, because `ip` is an `inet` column and a bad
- * value would fail the insert and turn a login into a 500.
- *
- * Every unattributable request therefore lands in one shared bucket. That is the
- * safe direction: such requests are rare and are usually not a real client, so
- * capping them harder costs a legitimate caller very little. The alternative —
- * skipping the IP check when the address is unknown — would make the cap
- * trivially bypassable by arriving with a malformed `X-Forwarded-For`.
- */
+/** Shared bucket for requests without a valid client IP; never skip the IP limit for an unattributable request. */
 export const UNKNOWN_IP_KEY = "unknown";
 
 export type AuthAttemptPurpose = $Enums.AuthAttemptPurpose;
@@ -150,29 +122,9 @@ export interface LockoutDecision extends WindowCapDecision {
 }
 
 /**
- * §6.3's identity-key lockout, including the escalating window.
- *
- * **Why the level comes from the total run length and not from a stored counter.**
- * A lockout level has to be derivable from the rows that exist, because
- * `auth_attempts` is append-only and has no "lockout granted" column to hold it.
- * Level is therefore `floor(runLength / failuresPerWindow) - 1`, clamped at 0 by
- * construction: 5 failures → level 0, 10 → level 1, 15 → level 2, 20+ → still
- * level 2 because `min(base * 2^level, max)` saturates at the cap. That is what
- * produces §6.3's exact 15 → 30 → 60 ladder with no extra state, and it means a
- * process restart cannot lose or double-count a level.
- *
- * **Why the level and the window are separate.** The level decides how long the
- * lock lasts; the *window* decides which failures are counted toward it. A run of
- * 10 failures spread over an hour is at level 1 (a 30-minute lock if it recurs),
- * but is not locked right now, because fewer than 5 of them fall inside any
- * 30-minute window. That is the plain reading of "5 failures → 15-minute lockout"
- * and it is what stops a legitimate user who failed twice a week from being
- * locked out by a fortnight of typos.
- *
- * `failureTimes` must be an unbroken run: failures since the last SUCCESS on the
- * same key. The caller is responsible for that cut (see `readIdentityRun`), and it
- * matters — counting failures across a success would punish a user whose password
- * was mistyped, then corrected, then mistyped again.
+ * Derives escalation from consecutive failures since the last success; no separate lockout state is stored.
+ * The level sets lock duration, while the sliding window determines whether enough failures occurred recently.
+ * This preserves the configured escalation ladder without locking out users for failures spread over time.
  */
 export function decideLockout(
   failureTimes: readonly AttemptEvent[],
@@ -427,38 +379,10 @@ export async function assertOtpSendAllowed(
 }
 
 /**
- * §6.3's "≤5 verification tries per OTP".
- *
- * **Two caps, and the second one is the one that does the work.**
- *
- * The per-OTP cap is keyed on `hash(submittedToken)`, and on its own it is close to
- * inert against the threat §6.3 names. Brute force works by submitting *different*
- * codes, and each different code hashes differently — so every guess arrives under a
- * fresh key with a full budget of five. Thirty wrong codes against one issued token
- * produced thirty 400s and no 429, which is the same as no limit at all. What the
- * per-OTP cap genuinely protects is the *valid* token: five looks total, of which
- * the one legitimate submission is one, so a leaked token cannot be ground down by
- * resubmitting it.
- *
- * The IP term is what bounds guessing, and it is the reason this function takes an
- * `ipKey` at all. §6.3 lists the IP key as the secondary cap for exactly this class
- * of abuse, and a guess flood is inherently single-sourced: brute forcing one token
- * means coming from one host. Twenty guesses a minute against a six-digit space is
- * ~29k/day, which cannot exhaust 10^6 before the token expires.
- *
- * The scope worry — one locked host spending every unrelated patient's budget — does
- * not apply, because the budget is 20/min *shared across all verification traffic
- * from that host*, not 20/min per patient. Legitimate verification volume is a
- * handful of requests, so the shared ceiling is far above real use while still
- * bounding an attacker. A tighter per-patient ceiling is not expressible here at
- * all: `/verify-email` carries only the submitted code, so a *wrong* guess cannot be
- * attributed to any issued token, and therefore not to any patient. That is a
- * property of the endpoint contract, and the honest fix is to carry the address in
- * the verification link — noted here rather than changed now, since it moves the
- * Day 7 link format and the client with it.
- *
- * Ordering: per-OTP first, because it is one indexed read on `identifier_key` and
- * settles the common "replay the same code" case without touching the IP query.
+ * Limits repeated use of a token and guesses from one IP.
+ * The per-token cap blocks replay; the shared IP cap bounds guesses using different codes and hashes.
+ * Per-user limits require an address in the verification request, which the current endpoint does not provide.
+ * Check the token cap first to avoid an unnecessary IP query.
  */
 export async function assertOtpVerifyAllowed(tokenHash: string, ipKey: string): Promise<void> {
   const attempts = await prisma.authAttempt.findMany({

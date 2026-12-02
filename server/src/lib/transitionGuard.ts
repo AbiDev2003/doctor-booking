@@ -2,15 +2,9 @@ import { $Enums } from "../generated/prisma/client.js";
 import { AppError } from "./appError.js";
 
 /**
- * plan.md §13 / §13.1 — the pure half of appointment status transitions, Day 21.
- * Same split as `bookingGuard.ts`, `slotGuard.ts` and `unavailability.ts`: every judgment here is a property of inputs the caller has already fetched (the appointment's current status, its slot's instants, the clinic's cutoff), so it is unit-testable with no database (`tests/transitionGuard.test.ts`) while the DB-backed races belong to `scripts/day21-dod.ts`.
- * This file holds the two things §13 turns on:
- * 1. **The transition matrix** — which `from → to` a given actor role may take.
- *    A pair that is not in `TRANSITION_MATRIX` is illegal for everyone (409 `INVALID_TRANSITION`, naming the current status and what IS allowed from it — §13.1's explicit error contract); a pair that exists but not for this role is 403 `FORBIDDEN`, matching `rbac.ts`.
- * 2. **The clock and condition walls** — `ARRIVED` only from the slot's start,
- *    `NO_SHOW` only after its end, the patient-cancel cutoff (waived for a clinic-caused appointment), the `§13.1` "settle the payment first" rule, and the mandatory-reason rule for staff actions.
- * **Who is deliberately absent from the matrix.** The §12 auto-cancel job also performs `CONFIRMED → CANCELLED`, but as a scheduled `system` actor with no `UserRole` (schema.prisma:849). It has its own path (`appointmentCascade.service.ts`) and does not route through this guard — the matrix below is the interactive, authenticated surface.
- * **The matrix is data, not branches**, so the §13 table is one readable list and the tests can assert the whole shape (no duplicate pair, every terminal status empty) rather than probe a nest of `if`s.
+ * Pure rules for authenticated appointment transitions: role/status matrix, time limits, payment checks, and required reasons.
+ * Invalid transitions return 409; disallowed roles return 403.
+ * Scheduled auto-cancellation uses `appointmentCascade.service.ts`, not this guard.
  */
 
 /** The four terminal states (§13): they accept no further transition, ever. */

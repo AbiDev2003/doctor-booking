@@ -11,42 +11,10 @@ import type { ActorContext, RequestMeta } from "../doctors/doctor.service.js";
 import type { ScheduleDto } from "../../schemas/schedules.js";
 
 /**
- * plan.md §11, §8.1, §8.3 — the weekly template CRUD, Day 15.
- *
- * Shape mirrors doctor.service.ts: read the target → check the actor and the
- * window's shape → ONE transaction { conditional write + writeAudit } → then
- * (after commit) materialise the horizon.
- *
- * **Materialisation runs after the transaction, not inside it.** The template
- * row is the source of truth (§11); slots are derived. Running the generator
- * inside the commit would make "did the template save?" depend on 60 days of
- * slot inserts succeeding — a DST-skip bug or a slow batch would roll back a
- * perfectly good window. Instead the transaction commits the window and its
- * audit row atomically, then the generator tops the horizon up. If
- * materialisation itself fails, the response says so and
- * `POST /schedules/materialize` re-runs it: a missing slot can always be
- * created later; an unsaved template with created slots is the unfixable
- * direction.
- *
- * **Delete does NOT touch slots.** §11: a template edit applies to
- * not-yet-generated dates only. Removing the window stops future dates from
- * gaining slots; slots already generated are corrected through Day 16's
- * audited slot-edit/disable path, because patients may already hold seats in
- * them and a silent cascade delete would strand those bookings.
- *
- * **Overlap is an app-level 422 (decision 3)**, checked before the write so
- * the error names the conflict; the `(doctorId, weekday, startTime)` unique
- * key backstops the race between two creators and surfaces as a 409 via
- * `isUniqueConstraintViolation`.
- *
- * **Roles (decision 2):** ADMIN/STAFF manage any doctor's template; a DOCTOR
- * manages only their own (`assertScheduleAccess`, re-checked here even though
- * the route gates — the double-enforcement rule from doctor.service.ts). A
- * DOCTOR may not change `maxPatients` on PATCH (403): capacity is §8.3 clinic
- * configuration, the same split that keeps `consultationFee` admin-only.
- *
- * Audit actions: `SCHEDULE_CREATED`, `SCHEDULE_UPDATED`, `SCHEDULE_DELETED`,
- * targetType `schedule`, before/after snapshots of the window (decision 6).
+ * Manages weekly schedule templates and writes each change with its audit record.
+ * Commit template changes before materializing slots; generation failures can be retried without losing the template.
+ * Deleting a template affects future generation only; existing slots require the audited slot-edit flow.
+ * Overlaps return 422, while the unique key handles concurrent duplicates. ADMIN/STAFF manage any template; doctors manage their own but cannot change capacity.
  */
 
 /** What every mutation here contributes to its §20 audit row. */

@@ -4,19 +4,8 @@ import { AppError } from "../lib/appError.js";
 import { getRequestId } from "./requestId.js";
 
 /**
- * The wait a 429 should advertise, or null when there is none to report.
- *
- * Read defensively because `details` is `unknown` and is set by whichever service
- * raised the error. A `Retry-After: 0` is worse than no header at all: a
- * well-behaved client reads it as "retry immediately", turns around and is refused
- * again. So a 0 is treated as absent — the honest reading for any cap with no
- * window to measure, and a floor under a caller that passes a negative by mistake.
- *
- * The caps in `rateLimit.service.ts` all supply a real value: a windowed cap reports
- * when its window rolls over, and the OTP per-token cap reports the issued token's
- * remaining lifetime, read from `auth_tokens` in this same database. This guard is
- * the backstop for the case where a future cap has nothing honest to report, not the
- * mechanism those caps rely on.
+ * Returns a valid retry delay from unknown error details, or null when none is available.
+ * Ignore nonpositive values so clients do not retry immediately; rate-limit services provide the actual window or token expiry.
  */
 function retryAfterSeconds(details: unknown): number | null {
   if (typeof details !== "object" || details === null) {

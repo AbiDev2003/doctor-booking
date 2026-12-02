@@ -2,21 +2,8 @@ import { z } from "zod";
 import type { Weekday } from "../generated/prisma/client.js";
 
 /**
- * Day 15 request shapes — the schedule template CRUD, plan.md §11, §8.1.
- *
- * Three rules run through every schema here:
- *
- * - **No status field, ever.** `Schedule` has no `isActive` (the row's
- *   existence IS the state — schema.prisma:451-454), and slots are derived
- *   data the generator owns. A schema that accepted a slot or status input
- *   would be the client deciding server rules (§3.4).
- * - **Times are `HH:MM` strings**, the wall clock staff type. They become
- *   `@db.Time(0)` values in the service (UTC-anchored 1970-01-01 Dates), and
- *   the DB's `Time(0)` shape means `HH:MM:SS` would silently truncate anyway.
- * - **Windows are half-open `[start, end)` and never overnight**: `endTime`
- *   must be strictly after `startTime`, enforced by refine so a 20:00–09:00
- *   row cannot be entered and only discovered when the generator plans a
- *   negative-length slot.
+ * Schedule-template request schemas accept local `HH:MM` times and no client-supplied status or slot data.
+ * Windows are half-open and must end after they start; overnight schedules are not supported.
  */
 
 /** Path params: an id is a uuid(7); Prisma would otherwise 500 on a cast. */

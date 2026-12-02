@@ -15,40 +15,9 @@ import { writeDoctorHistory } from "../doctors/doctor.service.js";
 import type { SlotDto } from "../../schemas/slots.js";
 
 /**
- * plan.md §8.4 — the dated-Slot write surface, Day 16. Mirrors
- * schedule.service.ts: read the target → check the actor and the shape →
- * ONE transaction { conditional write + writeAudit + writeDoctorHistory }.
- *
- * The §8.4 guards are the product, and they are enforced INSIDE the
- * transaction against rows re-read in it (decision 3/4, §8.6 — never trust
- * the counters read outside the transaction).
- *
- * **Decision 8 — audit + DoctorHistory double-write.** Every mutation writes
- * the §20 AuditLog row (targetType `slot`, before/after snapshots, reason, ip,
- * requestId) AND a DoctorHistory entry on the owning doctor's timeline — plan
- * line 1387 explicitly records "§8.4 slot edits" there. Four action names ride
- * both surfaces: `SLOT_CREATED`, `SLOT_UPDATED` (time/date edit),
- * `SLOT_CAPACITY_CHANGE` (capacity-only edit), `SLOT_DISABLED`/`SLOT_ENABLED`.
- *
- * **The two prohibitions and their shared test (decision 3) live in
- * lib/slotGuard.ts.** Time/date edits AND disable both run
- * `assertNoSeatOrLiveHold` (loophole B3's one-predicate rule); capacity-only
- * edits skip it but run `assertCapacityNotBelowCounters` (decision 4).
- *
- * **Time duality (decision 5):** `slotDate`/`startTime`/`endTime` are the
- * clinic-local wall clock; `startAt`/`endAt` are the UTC instants every
- * comparison reads, recomputed on a time edit through the single
- * `localDateTimeToUtc` with the Clinic row's timezone (§3.2). Capacity-only
- * edits never touch `startAt`/`endAt`.
- *
- * **Roles (decision 1):** ADMIN/STAFF only — a DOCTOR's availability tool is
- * Day 18's `DoctorUnavailability`, not slot mutation. Re-checked in the service
- * even though the route gates (the double-enforcement rule).
- *
- * **Interplay with the generator (decision 6):** the `(doctorId, slotDate,
- * startTime)` unique key collapses a manual create racing the generator to a
- * 409; create is restricted to the booking horizon (a date beyond it is
- * invisible to every reader — making one is a mistake, not a feature).
+ * Dated-slot mutations recheck guards inside a transaction and write audit and doctor-history records.
+ * Time edits and disable operations require no active seats or holds; capacity changes use fresh counters.
+ * ADMIN/STAFF only. The unique key handles create races, and manual slots must be within the booking horizon.
  */
 
 /** What every mutation here contributes to its §20 audit + §5.2 history rows. */

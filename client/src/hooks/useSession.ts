@@ -3,15 +3,8 @@ import { apiMe } from "../lib/api";
 import type { SessionUser } from "../lib/api";
 
 /**
- * The session as React Query state, so any component (public nav, the doctor
- * shell's role guard) can react to "who am I" without duplicating the boot
- * dance every page used to do by hand.
- *
- * The queryFn swallows the 401 and returns null on purpose: "not signed in" is
- * a normal state for a public page, not a query error to retry, and the server
- * is the only authority on the session — `apiMe` already carries the
- * refresh-retry, so an expired access token is silently resumed before any
- * consumer sees a result.
+ * Exposes the current session through React Query for shared page and layout state.
+ * A 401 means signed out, not a query error; `apiMe` handles refresh and returns the server's session state.
  */
 export function useSession(): {
   user: SessionUser | null;

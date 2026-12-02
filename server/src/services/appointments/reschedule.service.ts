@@ -30,53 +30,10 @@ import type { AppointmentDto } from "../../schemas/appointments.js";
 import type { ActorContext } from "../doctors/doctor.service.js";
 
 /**
- * plan.md §14 / §8.5 / §15 / §8.1 — appointment rescheduling, Day 22.
- *
- * **The row moves, the status does not.** A reschedule is the SAME appointment
- * row pointed at a new slot (§14's locked row model), so nothing here writes a
- * status: `RESCHEDULED` is an `AppointmentHistory` event, not an
- * `AppointmentStatus` (§13). Keeping the row is what keeps the §15 same-slot
- * partial unique index and the per-patient cap working unchanged, and what
- * stops a patient's list from showing a dead predecessor.
- *
- * **The transaction, in order, and why the order is the argument:**
- *
- *   1. Load the appointment + its slot inside the transaction.
- *   2. Ownership (§7) — a patient their own booking, BEFORE any row-dependent
- *      rule, so a stranger gets 403 whatever the status is.
- *   3. `assertReschedulableStatus` — CONFIRMED only.
- *   4. `assertNotSameSlot` — the target must differ from the current slot.
- *   5. Load the target slot; `assertRescheduleScope` — a patient stays with the
- *      same doctor, staff may cross.
- *   6. Target bookability: the §5 doctor rule + Day 19's `assertSlotBookableForBooking`
- *      (disabled / started / horizon / unavailability), because a reschedule
- *      into a slot is a booking into it.
- *   7. One active booking per patient per target slot (§15) — excluding this
- *      appointment, which is leaving the old slot.
- *   8. The patient's §8.5 cutoff wall (`assertPatientCancelAllowed`, clinic-caused
- *      waiver included). Staff are not bound by it (§8.5's staff paragraph).
- *   9. The §14 fee delta, classified by `classifyRescheduleDelta` against the
- *      booking-time `feeAmount` snapshot and the appointment's payment state.
- *  10. `SELECT … FOR UPDATE` on BOTH slot rows, ordered by id — §15 names the
- *      reschedule as the case for this: it locks the two rows in one global
- *      order so an A→B / B→A pair of concurrent moves cannot deadlock.
- *  11. THE GUARDED UPDATE — claim the target seat (`booked + held < max`, 0 rows
- *      → `SLOT_FULL`), then release the old seat (guarded `> 0`). Both are the
- *      same atomic §15 statements booking uses.
- *  12. The conditional `UPDATE appointment … WHERE status = CONFIRMED AND slotId
- *      = <the one we read>` — the race backstop: a concurrent reschedule that
- *      committed first changed `slotId`, so this row count is 0 and THIS request
- *      loses with a concrete 409.
- *  13. A `QUEUE_REFUND` delta queues the §17 `RESCHEDULE_DELTA` refund row; the
- *      other branches settled at step 12 by writing the new `feeAmount`.
- *  14. The `RESCHEDULED` history event, the §18 `APPOINTMENT_RESCHEDULED`
- *      notification and the §20 audit row — same transaction, so the move and
- *      its records commit together or not at all.
- *
- * **Per-patient cap (step omitted on purpose).** §15 counts active bookings +
- * live holds; a reschedule moves one booking from one slot to another, so the
- * count is unchanged and re-checking it would only add a way to refuse a move
- * the patient is entitled to.
+ * Reschedules an appointment in one transaction; the appointment row and status remain unchanged.
+ * Check ownership first, then status, target slot, doctor scope, bookability, cutoff, and fee delta.
+ * Lock both slots in ID order, atomically claim the new seat and release the old one, then conditionally update to detect races.
+ * Record history, notification, refund, and audit with the move. Rescheduling does not change the patient's active-booking count.
  */
 
 export interface RescheduleInput {

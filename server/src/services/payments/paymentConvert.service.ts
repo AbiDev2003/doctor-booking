@@ -16,56 +16,17 @@ import type { AppointmentDto } from "../../schemas/appointments.js";
 import type { DbClient } from "../../lib/prisma.js";
 
 /**
- * plan.md §17 steps 3–5 / §8.6 — THE conversion, Day 24.
- *
- * One function is the whole success path, and both callers converge on it:
- * the browser's `POST /payments/verify` (signature checked at the route) and
- * Razorpay's webhook (raw-body signature checked at the route). The core
- * re-checks nothing about SIGNATURES — that is the edges' job — and owns
- * exactly what the plan's step 5 puts in one transaction:
- *
- *   1. `SELECT … FOR UPDATE` on the payment row keyed by `order_id` (the §17
- *      idempotency key). The lock is the idempotency mechanism: a concurrent
- *      verify + webhook serialize HERE, the loser reads `PAID` and returns the
- *      stored appointment with zero writes (§17: "retried webhooks, client
- *      retries, double-clicks ... converge to one processed event").
- *   2. Pre-tx refusals book NOTHING: unknown order (404, no oracle), another
- *      patient's payment (404), a non-`PENDING` payment (409), a released hold
- *      (409) or an expired hold (409) — §17's step 4. On Day 25 a signed
- *      payment behind such a refusal is settled OUTSIDE the rolled-back tx:
- *      `PAID`, hold released, seat handed back, full refund queued.
- *   3. Re-checks against live rows INSIDE the transaction: doctor still
- *      bookable, slot not disabled, no active same-slot booking (§15) — a
- *      hold was valid when taken, and ten minutes is long enough for any of
- *      these to have changed underneath it.
- *   4. THE seat move (§17's literal statement): `held_count - 1,
- *      booked_count + 1 WHERE held_count > 0`. Zero rows → the hold is not
- *      backed by a reserved seat → rollback, nothing exists.
- *   5. The `Appointment` is CREATED `CONFIRMED` (never `PENDING` — §13/§8.6:
- *      an appointment may only come into existence at the moment the seat is
- *      genuinely consumed), its BOOKED history event, then the hold
- *      `CONVERTED` (guarded), the payment `PAID` (guarded, stamped with the
- *      gateway payment id + `paidAt`), and the audit rows — all of it commits
- *      together or not at all.
- *
- * `feeAmount` is the PAID amount (`payments.amount_paise`), not a fresh fee
- * derivation: by the time money has moved, the agreement is the number on the
- * money row — re-deriving would let a fee edit between hold and payment
- * rewrite what the patient actually paid.
- *
- * Rejections roll the transaction back, then `settleFailedConversion` records
- * the captured money as `PAID` + a full `Refund` and releases the hold. The
- * settlement runs in a second transaction because the first one is already
- * aborted; the caller still receives the original refusal. `PAYMENT_NOT_FOUND`
- * (including another patient's order) and signature failures never settle —
- * there is no proven captured payment to return.
+ * Converts a paid order for both browser verification and Razorpay webhooks; callers verify signatures before invoking it.
+ * Lock the payment by order ID so concurrent requests serialize and retries return the existing appointment without writes.
+ * Recheck the hold and booking rules, move held capacity to booked capacity, then write appointment, payment, history, and audit in one transaction.
+ * Use the captured payment amount for the fee snapshot. If conversion fails after verified capture, release the hold and queue a full refund separately.
  */
 
 export interface ConvertPaymentInput {
   readonly orderId: string;
   /** The gateway's payment id (`pay_…`) — stored on the row for reconciliation (§17). */
   readonly gatewayPaymentId: string;
-  /** The verify route passes the signed-in patient; a mismatch is a 404, never a "not yours" 403. The webhook has no user and passes nothing. */
+  /** Verify requests include the patient ID; webhooks have no user. Mismatches return 404. */
   readonly expectedPatientId?: string | null | undefined;
   /** Patient actor (verify) or `{ name: "system" }` (webhook) — §20's nullable id/role. */
   readonly actor: AuditActor;

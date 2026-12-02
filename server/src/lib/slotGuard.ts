@@ -2,45 +2,10 @@ import { $Enums } from "../generated/prisma/client.js";
 import { AppError } from "./appError.js";
 
 /**
- * plan.md §8.4 — the pure guard that decides what may be done to a dated Slot,
- * Day 16.
- *
- * Everything this file judges becomes properties of inputs the caller has
- * already fetched; it never touches the database, config or the request
- * (the `doctorState.ts` precedent: split the judgment from the I/O so the
- * judgment gets real tests — Day 16's `tests/slotGuard.test.ts` pins it while
- * the DB-backed harness still belongs to Day 36).
- *
- * Two prohibitions from §8.4 live here, and they share one seat-or-hold test:
- *
- * 1. **Editing a slot's date/times is blocked while the slot still holds a
- *    seat or a live hold.** "Holds a seat" is `CONFIRMED` or `ARRIVED`
- *    unconditionally, **or** `COMPLETED`/`NO_SHOW` while the slot has not
- *    ended — §13.1: those two keep their seat until the window ends, and §8.1
- *    counts them in `bookedCount`. A live hold is a `SeatHold` with
- *    `releasedAt IS NULL AND expiresAt > now()` (§8.6), because a hold's
- *    expiry is capped at `slot.startAt` (moving a slot's start would silently
- *    move the deadline of an already-reserved seat).
- * 2. **Disabling (or removing) a slot is blocked under the same test** — one
- *    shared predicate, not two that can drift apart (loophole B3). After the
- *    patients are rescheduled/cancelled the slot may be disabled, audited.
- *
- * **Capacity-only edits stay allowed and must never touch the times** (§8.4) —
- * the seat-or-hold test does not apply to them. What DOES apply to capacity is
- * the mandatory-reason rule and the lowering guard: lowering `maxPatients`
- * below `bookedCount + heldCount` is refused with the §8.4 message, because a
- * live hold is a promise of a seat too.
- *
- * Note the asymmetry this module encodes deliberately: the lowering guard keys
- * off the **stored counters** (`bookedCount`/`heldCount` — §8.1, read fresh
- * inside the caller's transaction), while the seat-or-hold test re-checks the
- * **live rows** (appointments in a holding status, plus unreleased holds)
- * rather than trusting a counter. That is exactly what §8.6 mandates for every
- * decision that must not be stale, and it is why a doctored counter can never
- * smuggle a time-edit through.
- *
- * Every refusal is an `AppError` with a specific code (404/409/422) so a
- * legitimate client can branch without parsing prose.
+ * Pure rules for editing, disabling, or removing a slot.
+ * Block time edits and disable/removal while seat-holding appointments or live holds exist.
+ * Capacity edits require a reason and cannot reduce capacity below booked plus held seats.
+ * Check counters and live rows inside the caller's transaction; refusals use specific AppError codes.
  */
 
 /** The four statuses that keep a seat (§8.1: CONFIRMED, ARRIVED always; COMPLETED, NO_SHOW until the slot ends, §13.1). */

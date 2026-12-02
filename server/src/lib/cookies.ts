@@ -1,12 +1,7 @@
 import type { CookieOptions, Response } from "express";
 import { config } from "../config.js";
 
-/**
- * One definition of the refresh cookie's attributes, shared by /login,
- * /refresh and /logout. Centralised because the three must agree exactly —
- * if /logout cleared a cookie whose path or name differed, the browser would
- * keep the original and the user would stay logged in.
- */
+/** Shared refresh-cookie name and options for login, refresh, and logout. */
 
 export const REFRESH_COOKIE_NAME = "refresh_token";
 
@@ -15,17 +10,8 @@ const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const isProduction = config.NODE_ENV === "production";
 
 /**
- * Scoped to the auth mount point on purpose. The refresh token is only ever
- * needed by POST /auth/refresh, so business endpoints should never see it —
- * this keeps it out of their request logs and gives any future endpoint that
- * must not receive a live session token a structural guarantee.
- *
- * sameSite "lax" is correct on localhost because ports are not part of a
- * site: localhost:5173 -> localhost:3000 is cross-origin but same-site, so the
- * cookie still rides along. A split deployment (app.example.com +
- * api.example.com) IS cross-site, and "lax" would silently stop the cookie
- * being sent at all — there it must become "none" with secure, which browsers
- * permit only over HTTPS.
+ * Scope the refresh cookie to `/auth` so business endpoints never receive it.
+ * Use `SameSite=None; Secure` in production for split frontend/API domains; localhost remains same-site.
  */
 export const REFRESH_COOKIE_OPTIONS: CookieOptions = {
   httpOnly: true,

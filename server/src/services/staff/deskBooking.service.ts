@@ -19,23 +19,9 @@ import type { DeskBookingResult, DeskPatientInputShape } from "../../schemas/sta
 import type { ActorContext } from "../doctors/doctor.service.js";
 
 /**
- * plan.md §16/§29 — the desk/walk-in booking path (Day 32).
- *
- * This is Day 19's booking transaction with exactly two deliberate differences:
- *
- *   1. **The patient is chosen at the desk, not from a session.** The body
- *      carries `{ fullName, phone, email? }`; the desk's identity key is the
- *      normalized phone (§16), so an existing patient is reused and a new one
- *      is created as a *provisional* `User` + `PatientProfile` in the same
- *      transaction as the booking.
- *   2. **There is no email-verification gate.** A walk-in has no login to
- *      verify; §16 makes the desk-created record usable for booking. Every
- *      other §5/§8.5/§10/§11/§15 guard is unchanged — capacity, duplicates,
- *      the per-patient cap and the slot's own state still decide.
- *
- * The patient row is locked before the cap is counted, exactly like Day 19, so
- * two desk terminals booking for one phone cannot both slip past the cap. The
- * last-seat decision remains the guarded `UPDATE … WHERE booked + held < max`.
+ * Desk booking reuses patient records by normalized phone or creates a provisional patient in the booking transaction.
+ * Email verification is not required for walk-ins; booking, duplicate, and capacity guards remain enforced.
+ * Lock the patient row before checking the cap; reserve the last seat with a guarded update.
  */
 
 function hhmm(value: Date): string {

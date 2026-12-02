@@ -16,17 +16,8 @@ import { revokeAllSessions } from "./auth/auth.service.js";
 import { queueNotification } from "./notifications/notification.service.js";
 
 /**
- * plan.md §6.1 — patient identity management: email change (verified by a link
- * to the NEW address), phone change (session + re-auth), and account deletion
- * (re-auth, then one transaction of release → void → guard → anonymise).
- *
- * Every flow here writes its audit row INSIDE the same transaction as the
- * change (audit.service.ts): a `pendingEmail` with no request row, a released
- * hold with no release row, or an anonymised patient with no before/after
- * snapshot are all partial states §6.1 and §20 forbid. The actor block is the
- * patient's own — they are acting on their own account — and its name is
- * captured from the row BEFORE any anonymisation, which is the whole point of
- * a snapshot (§5.1: attribution survives the actor being changed away).
+ * Patient identity flows: verified email changes, password-reauthenticated phone changes, and account deletion.
+ * Write audit records with each change in the same transaction; capture the actor name before anonymization.
  */
 
 /** What every route here contributes to its audit rows: the §20 ip + request id. */
@@ -36,36 +27,16 @@ export interface RequestMeta {
 }
 
 /**
- * §6.3 re-authentication for an ALREADY authenticated caller (§6.1's phone
- * change and delete both require it; the locked Day 11 decision is
- * **current password only** — no OTP alternative, because the OTP path would
- * re-send to the very address whose ownership the step is meant to
- * re-confirm, proving nothing extra).
- *
- * The check **participates in the same identity lockout as login**: same
- * `AuthAttemptPurpose.LOGIN`, same identity key, failures recorded, success
- * recorded. Without that this endpoint would be a side door around §6.3 — an
- * attacker holding a stolen session could grind the current password here at
- * burst-guard speed while `/login` sits locked out, and the lockout's whole
- * claim ("5 failures lock the identity") would quietly exclude the one surface
- * where the password is asked for after the session exists.
- *
- * A `passwordHash: null` account (a provisioned seed row that somehow holds a
- * session) fails without bcrypt rather than against a dummy: the caller is
- * already authenticated *as that account*, so "does this account have a
- * password" is not a secret from it, and there is no unauthenticated timing
- * channel to protect — comparePassword's DUMMY_HASH exists for exactly the
- * channel this is not.
+ * Rechecks the current password for authenticated phone-change and account-deletion flows.
+ * Uses login's identity lockout and records each attempt to prevent brute-force through a stolen session.
+ * Provisioned accounts without passwords fail without bcrypt; the caller is already authenticated as that account.
  */
 async function assertCurrentPasswordMatches(
   user: { id: string; email: string | null; passwordHash: string | null },
   password: string,
   ipKey: string,
 ): Promise<void> {
-  // The email is §6.3's identity key. A session-holding patient always has one
-  // (registration requires it), so the id fallback is a "count the attempt
-  // anyway" branch rather than a live path — and skipping the record instead
-  // would hand such an account unlimited guesses.
+  // Use normalized email as the identity key; fall back to user ID and still record the attempt.
   const identifierKey = (user.email ?? user.id).trim().toLowerCase();
   const attempt = { identifierKey, ipKey, purpose: $Enums.AuthAttemptPurpose.LOGIN };
 
@@ -91,22 +62,9 @@ export interface ChangeEmailInput extends RequestMeta {
 }
 
 /**
- * Holds the new address in `pendingEmail` and mails a verification link to it
- * — the OLD address stays active until the link is opened (§6.1: "no
- * half-changed identity"), so nothing about the account changes for an
- * attacker who controls an inbox the user no longer has.
- *
- * Ordering mirrors forgotPassword: cap the sends TO the new address first
- * (email-bombing someone else's inbox through this endpoint is exactly what
- * `assertOtpSendAllowed` exists for), record the accepted request whether or
- * not it lands, then write. Uniqueness is checked INSIDE the transaction
- * against both `email` and `pendingEmail` — `pendingEmail` has no unique index
- * (schema.prisma), so this check plus the authoritative re-check at accept
- * time are what stop two accounts from parking the same address.
- *
- * No re-authentication step: §6.1 assigns the password factor to phone and
- * delete, and this change cannot activate itself — the link goes to the new
- * address and the old one keeps working until it is opened.
+ * Stores the new address as pending and sends it a verification link; the old address remains active until verified.
+ * Apply send limits first, then check both current and pending addresses for uniqueness inside the transaction.
+ * Reauthentication is unnecessary because the new address must prove ownership before replacing the old one.
  */
 export interface ChangeEmailResult {
   readonly rawToken: string;
@@ -201,22 +159,9 @@ export async function changeEmail(input: ChangeEmailInput): Promise<ChangeEmailR
 }
 
 /**
- * Accepts the emailed link: `pendingEmail` becomes `email`, the token is
- * consumed, and the address is marked verified — opening a link delivered to
- * the new address IS proof of that address, which is exactly what
- * `emailVerifiedAt` means (the address currently on file was proven). The old
- * address's flag is not carried over; it is discarded with the old address.
- *
- * The uniqueness check runs inside the transaction (§6.1: "re-checked before
- * accept") because `pendingEmail` has no unique index: two accounts can park
- * the same address and both pass the request-time check, and the race between
- * that check and this accept is real. `User.email`'s unique index is the
- * serialization point that makes the last window safe — a concurrent claim
- * surfaces as P2002 and is mapped to the same clear 409.
- *
- * Unauthenticated on purpose, like Day 7's `/verify-email`: the link may be
- * opened on a device where nobody is signed in, and the token itself is the
- * authorization.
+ * Promotes `pendingEmail` to `email` and marks it verified when the link is opened.
+ * Recheck uniqueness inside the transaction; the pending address has no unique index, so concurrent claims can conflict.
+ * The single-use token authorizes this action without a signed-in session.
  */
 export async function verifyEmailChange(token: string, meta: RequestMeta): Promise<void> {
   const submittedToken = token.trim();
@@ -430,35 +375,10 @@ export interface DeleteAccountInput extends RequestMeta {
 const ANONYMISED_NAME = "Deleted patient";
 
 /**
- * §6.1's delete handler — the plan's four steps run in ONE transaction so a
- * guard failure can never leave a partially-deleted account:
- *
- * 1. **Release every live hold** (at most one: `seat_holds_one_live_hold_per_patient_unique`),
- *    decrementing `slot.heldCount` through the conditional `gte: 1` guard the
- *    §15/§17 paths use, and writing `releasedAt` + `DELETED_WITH_ACCOUNT`.
- *    Holds are released, never deleted, so the freed seat stays provable
- *    (§8.6).
- * 2. **Void each hold's pending payment order** — no money has moved for a
- *    hold, so nothing to refund and no gateway call (§6.1).
- * 3. **Only then the pending-money guards**: upcoming appointments, pending
- *    payments, pending refunds. Any throw here rolls back steps 1–2 with
- *    everything else — there is never a partial release or an orphaned hold.
- * 4. **Deactivate + anonymise + revoke every session** (§6.3), and audit the
- *    deletion with the before/after PII snapshot.
- *
- * The audit's `before` values — and the actor name — are read from the row
- * BEFORE step 4 rewrites it: a name snapshot taken after anonymisation would
- * record "Deleted patient" as who deleted the account, which is precisely the
- * attribution §5.1/§20 exist to make impossible to lose.
- *
- * Outstanding `AuthToken` rows are deliberately NOT consumed here: every
- * verification path (verifyEmail, verifyEmailChange, resetPassword) rejects a
- * deactivated account first, so the rows are inert history — consuming them
- * would be one more write with no security effect.
- *
- * The password check runs before the transaction, outside it: bcrypt's ~100ms
- * must not hold a connection open, and a wrong password should cost nothing
- * beyond the attempt log.
+ * Deletes and anonymizes an account in one transaction.
+ * Release holds and void pending orders before checking appointments, payments, and refunds; any refusal rolls back all changes.
+ * Snapshot identity before anonymization, then revoke sessions and write the audit record.
+ * Keep auth tokens as inert history; verification rejects deactivated accounts. Check the password before opening the transaction.
  */
 export interface DeleteAccountResult {
   /**

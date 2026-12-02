@@ -4,18 +4,8 @@ import { logger } from "../../lib/logger.js";
 import { prisma, type DbClient } from "../../lib/prisma.js";
 
 /**
- * plan.md §18 — the notification write seam (Day 18) and its sender (Day 27).
- *
- * The split is deliberate and is the plan's core reliability rule:
- *
- * - `queueNotification` writes a `PENDING` row inside the caller's transaction,
- *   so the intent to tell someone commits with the change that caused it.
- * - `dispatchNotification` sends one queued row through the configured mailer
- *   and moves it to `SENT` or `FAILED`. It runs after the transaction commits,
- *   never inside the request's critical path.
- *
- * There is no retry queue and no attempt counter (§18). A `FAILED` row is the
- * human-visible record; re-sending is a deliberate action, not an automatic one.
+ * Queue notification intent in the caller's transaction, then send after commit.
+ * Delivery is recorded as SENT or FAILED; failed notifications are not retried automatically.
  */
 export interface QueuedNotification {
   readonly type: $Enums.NotificationType;

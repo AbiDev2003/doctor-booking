@@ -31,28 +31,9 @@ import {
 import type { ActorContext } from "../services/doctors/doctor.service.js";
 
 /**
- * plan.md §11, §8.1 — the schedule template surface, Day 15.
- *
- * One router, five routes:
- *
- * - `GET    /api/v1/schedules?doctorId=…`   list a doctor's windows
- * - `POST   /api/v1/schedules`              create one window
- * - `PATCH  /api/v1/schedules/:id`          edit one window
- * - `DELETE /api/v1/schedules/:id`          remove one window
- * - `POST   /api/v1/schedules/materialize`  re-run the slot generator
- *
- * **Who reaches what (decision 2).** The route gates admit DOCTOR, ADMIN and
- * STAFF; ownership then splits them: ADMIN/STAFF manage any doctor's
- * template, a DOCTOR only their own. For POST the target doctor is the body's
- * `doctorId`, so `requireSelfOrRole` runs here. For PATCH/DELETE the target
- * lives on the row and is not knowable from the URL, so the service does the
- * ownership check — belt and braces, the Day 12 double-enforcement rule.
- * `POST /materialize` is ADMIN/STAFF-only outright: it is a clinic-wide
- * maintenance action with no "own" interpretation a doctor could exercise
- * beyond what a template edit already triggers.
- *
- * `requireAuth` runs router-wide; every route here is authenticated and a
- * future one must inherit the gate.
+ * Schedule-template routes for ADMIN/STAFF and doctor self-management.
+ * Doctors may manage only their own templates; services recheck ownership for row-based changes.
+ * Slot materialization is ADMIN/STAFF-only, and authentication applies router-wide.
  */
 export const schedulesRouter = Router();
 

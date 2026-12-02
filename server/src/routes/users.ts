@@ -12,22 +12,9 @@ import { dispatchNotificationInBackground } from "../services/notifications/noti
 import { allSessionsRevokedEmail } from "../lib/emailTemplates.js";
 
 /**
- * plan.md §6.3/§18 — the ADMIN-only account-security surface, Day 27.
- *
- *   POST /api/v1/users/:id/revoke-sessions
- *
- * This is the missing trigger for the §18 security notice: revoke every live
- * refresh token for one user, audit the action, and queue the notice in the same
- * transaction. It is not deactivation — the account remains usable and may sign
- * in again with its existing password.
- *
- * The action is ADMIN-only because it reaches any account, including another
- * ADMIN's. STAFF already receive doctor suspension/archive, and those flows
- * revoke that doctor's sessions as part of their own state change rather than
- * through this endpoint.
- *
- * The route resolves `req.user` by checking it, not `!`, following the auth and
- * account routers: a future middleware-order mistake must fail loudly.
+ * ADMIN-only endpoint to revoke another user's refresh sessions and queue a security notice.
+ * This does not deactivate the account; existing access tokens remain valid until expiry.
+ * Resolve `req.user` explicitly so middleware-order errors fail visibly.
  */
 export const usersRouter = Router();
 

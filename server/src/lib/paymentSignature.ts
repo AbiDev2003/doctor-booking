@@ -1,32 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 /**
- * plan.md §17 / verification — the two signatures, one pure module (Day 24).
- *
- * Both verifications the plan asks for live here as functions over strings:
- * nothing reads config, touches the database or sees a request, so the known
- * HMAC vectors in `tests/paymentSignature.test.ts` pin them exactly the way
- * `lib/fee.ts` and `lib/paymentGateway.ts` are pinned — with no `.env` and no
- * network.
- *
- *   1. THE CHECKOUT SIGNATURE (browser verify): Razorpay hands the browser
- *      `order_id + payment_id + signature` where
- *      `signature = HMAC_SHA256(order_secret, order_id + "|" + payment_id)`.
- *      Recomputing it with the SECRET KEY and comparing is what proves the
- *      payment is genuine — the browser is never trusted on its word (§17
- *      "never trust payment success solely from frontend input").
- *
- *   2. THE WEBHOOK SIGNATURE: `HMAC_SHA256(webhook_secret, raw_body)` compared
- *      against `X-Razorpay-Signature` — over the RAW bytes, which is why the
- *      webhook route is mounted under `express.raw` before any JSON parser
- *      (app.ts): re-serializing a parsed object would change the bytes and
- *      every signature would fail.
- *
- * Comparisons are `timingSafeEqual` on equal-length buffers, and length is
- * checked first: a `===` on hex strings is a byte-by-byte early-exit that
- * leaks the prefix of a valid signature to an attacker who can measure the
- * comparison. A mismatch is a boolean `false`, never an exception — a bad
- * signature is a routine answer on this path, not a crash.
+ * Verifies Razorpay checkout and webhook signatures.
+ * Checkout signs `orderId|paymentId`; webhooks sign the raw request body.
+ * Compare equal-length buffers with `timingSafeEqual`; invalid signatures return false.
+ * The webhook route must preserve the raw body for verification.
  */
 
 /** `HMAC_SHA256(secret, orderId + "|" + paymentId)` as lowercase hex — the checkout signature. */
