@@ -13,7 +13,7 @@
     "typecheck": "npm --prefix client run typecheck && npm --prefix server run typecheck"
   },
   "dependencies": {
-    "@neon/config": "^1.14.8",
+    "@neon/config": "^1.14.16",
     "@neon/env": "^2.1.11"
   }
 }
